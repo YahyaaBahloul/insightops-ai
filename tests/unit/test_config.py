@@ -18,6 +18,15 @@ def test_settings_defaults() -> None:
     assert settings.log_level == LogLevel.INFO
     assert settings.log_format == LogFormat.CONSOLE
     assert settings.api_key is None
+    assert settings.database_url.get_secret_value().startswith("postgresql+asyncpg://")
+    assert settings.database_readonly_url.get_secret_value().startswith("postgresql+asyncpg://")
+    assert settings.database_pool_size == 5
+    assert settings.database_max_overflow == 5
+    assert settings.database_echo is False
+    assert settings.qdrant_url == "http://127.0.0.1:6333"
+    assert settings.qdrant_api_key is None
+    assert settings.qdrant_collection_prefix == "insightops"
+    assert settings.readiness_probe_timeout_seconds == 2.0
 
 
 def test_settings_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -57,14 +66,37 @@ def test_settings_rejects_invalid_values() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env=AppEnvironment.PRODUCTION, debug=True)
 
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, database_url=SecretStr("postgresql://user:pass@localhost/db"))
+
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            database_readonly_url=SecretStr("mysql+aiomysql://user:pass@localhost/db"),
+        )
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, qdrant_url="not-a-url")
+
 
 def test_secret_str_is_masked_in_repr_and_str() -> None:
     """Sensitive credentials wrapped in SecretStr are masked in representations."""
     secret_value = "super-secret-token-12345"
-    settings = Settings(_env_file=None, api_key=SecretStr(secret_value))
+    db_secret = "postgresql+asyncpg://user:ultra-secret-db-pass@127.0.0.1:5432/insightops"
+    qdrant_secret = "qdrant-secret-9876"
+    settings = Settings(
+        _env_file=None,
+        api_key=SecretStr(secret_value),
+        database_url=SecretStr(db_secret),
+        qdrant_api_key=SecretStr(qdrant_secret),
+    )
 
     assert secret_value not in repr(settings)
     assert secret_value not in str(settings)
+    assert "ultra-secret-db-pass" not in repr(settings)
+    assert "ultra-secret-db-pass" not in str(settings)
+    assert qdrant_secret not in repr(settings)
+    assert qdrant_secret not in str(settings)
     assert settings.api_key is not None
     assert settings.api_key.get_secret_value() == secret_value
 

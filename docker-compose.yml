@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: insightops-postgres
+    mem_limit: 512m
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${INSIGHTOPS_POSTGRES_DB:-insightops}
+      POSTGRES_USER: ${INSIGHTOPS_POSTGRES_USER:-insightops}
+      POSTGRES_PASSWORD: ${INSIGHTOPS_POSTGRES_PASSWORD:-insightops_dev}
+    ports:
+      - "127.0.0.1:${INSIGHTOPS_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - insightops_postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${INSIGHTOPS_POSTGRES_USER:-insightops} -d ${INSIGHTOPS_POSTGRES_DB:-insightops}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: insightops-qdrant
+    mem_limit: 768m
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${INSIGHTOPS_QDRANT_PORT:-6333}:6333"
+      - "127.0.0.1:${INSIGHTOPS_QDRANT_GRPC_PORT:-6334}:6334"
+    volumes:
+      - insightops_qdrant_data:/qdrant/storage
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+
+volumes:
+  insightops_postgres_data:
+  insightops_qdrant_data:

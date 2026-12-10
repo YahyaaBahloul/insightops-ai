@@ -5,12 +5,14 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Literal, cast
 
+import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from insightops.core.config import AppEnvironment, Settings
 from insightops.core.system import SystemDiagnosticsReport, evaluate_system_diagnostics
+from insightops.persistence.database import DatabaseManager
 
 ReadinessProbe = Callable[[], Awaitable[tuple[bool, str]]]
 
@@ -79,8 +81,36 @@ class ReadinessRegistry:
         return all_healthy, checks
 
 
-def create_default_readiness_registry(settings: Settings) -> ReadinessRegistry:
-    """Create the default readiness registry with baseline application probes."""
+async def check_qdrant_health(
+    settings: Settings,
+    client: httpx.AsyncClient | None = None,
+) -> tuple[bool, str]:
+    """Query Qdrant's HTTP /readyz endpoint with a bounded timeout."""
+    url = f"{settings.qdrant_url.rstrip('/')}/readyz"
+    headers: dict[str, str] = {}
+    if settings.qdrant_api_key is not None:
+        headers["api-key"] = settings.qdrant_api_key.get_secret_value()
+
+    timeout = settings.readiness_probe_timeout_seconds
+    try:
+        if client is None:
+            async with httpx.AsyncClient(timeout=timeout) as owned_client:
+                response = await owned_client.get(url, headers=headers)
+        else:
+            response = await client.get(url, headers=headers, timeout=timeout)
+    except (httpx.HTTPError, OSError, TimeoutError) as exc:
+        return False, f"Qdrant unavailable ({type(exc).__name__}): {exc}"
+
+    if response.status_code == 200:
+        return True, f"Qdrant readiness healthy (HTTP 200 at {url})"
+    return False, f"Qdrant returned HTTP {response.status_code} at {url}"
+
+
+def create_default_readiness_registry(
+    settings: Settings,
+    db_manager: DatabaseManager | None = None,
+) -> ReadinessRegistry:
+    """Create the default readiness registry with application and infrastructure probes."""
     registry = ReadinessRegistry()
 
     async def _check_config() -> tuple[bool, str]:
@@ -94,8 +124,18 @@ def create_default_readiness_registry(settings: Settings) -> ReadinessRegistry:
             f"available_mib={report.snapshot.available_memory_mib}",
         )
 
+    async def _check_qdrant() -> tuple[bool, str]:
+        return await check_qdrant_health(settings)
+
     registry.register("config", _check_config)
     registry.register("system_memory", _check_system_memory)
+    if db_manager is not None:
+
+        async def _check_postgres() -> tuple[bool, str]:
+            return await db_manager.check_health(settings.readiness_probe_timeout_seconds)
+
+        registry.register("postgres", _check_postgres)
+    registry.register("qdrant", _check_qdrant)
     return registry
 
 

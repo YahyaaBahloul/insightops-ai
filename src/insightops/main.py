@@ -19,6 +19,7 @@ from insightops.core.logging import (
     get_logger,
 )
 from insightops.core.system import evaluate_system_diagnostics
+from insightops.persistence.database import DatabaseManager
 
 logger = get_logger(__name__)
 
@@ -80,8 +81,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         available_memory_mib=diagnostics.snapshot.available_memory_mib,
         swap_used_mib=diagnostics.snapshot.swap_used_mib,
     )
-    yield
-    logger.info("application_stopping", app_name=settings.app_name)
+    try:
+        yield
+    finally:
+        db_manager: DatabaseManager | None = getattr(app.state, "db_manager", None)
+        if db_manager is not None:
+            await db_manager.dispose()
+        logger.info("application_stopping", app_name=settings.app_name)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -92,6 +98,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         log_format=resolved_settings.log_format,
     )
 
+    db_manager = DatabaseManager(resolved_settings)
+
     app = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
@@ -99,7 +107,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.settings = resolved_settings
-    app.state.readiness_registry = create_default_readiness_registry(resolved_settings)
+    app.state.db_manager = db_manager
+    app.state.readiness_registry = create_default_readiness_registry(
+        resolved_settings,
+        db_manager=db_manager,
+    )
 
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)

@@ -63,11 +63,40 @@ class Settings(BaseSettings):
 
     api_key: SecretStr | None = None
 
+    database_url: SecretStr = Field(
+        default=SecretStr(
+            "postgresql+asyncpg://insightops:insightops_dev@127.0.0.1:5432/insightops"
+        ),
+    )
+    database_readonly_url: SecretStr = Field(
+        default=SecretStr(
+            "postgresql+asyncpg://insightops_ro:insightops_ro_dev@127.0.0.1:5432/insightops"
+        ),
+    )
+    database_pool_size: int = Field(default=5, ge=1, le=50)
+    database_max_overflow: int = Field(default=5, ge=0, le=50)
+    database_echo: bool = False
+
+    qdrant_url: str = Field(default="http://127.0.0.1:6333", pattern=r"^https?://.+")
+    qdrant_api_key: SecretStr | None = None
+    qdrant_collection_prefix: str = Field(
+        default="insightops",
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-zA-Z0-9_-]+$",
+    )
+
+    readiness_probe_timeout_seconds: float = Field(default=2.0, gt=0.0, le=30.0)
+
     @model_validator(mode="after")
     def _validate_environment_invariants(self) -> Self:
-        """Prevent unsafe debug configuration in production."""
+        """Prevent unsafe debug configuration in production and validate asyncpg DSNs."""
         if self.app_env == AppEnvironment.PRODUCTION and self.debug:
             raise ValueError("debug mode must be disabled when app_env is production")
+        if not self.database_url.get_secret_value().startswith("postgresql+asyncpg://"):
+            raise ValueError("database_url must use the postgresql+asyncpg:// scheme")
+        if not self.database_readonly_url.get_secret_value().startswith("postgresql+asyncpg://"):
+            raise ValueError("database_readonly_url must use the postgresql+asyncpg:// scheme")
         return self
 
 

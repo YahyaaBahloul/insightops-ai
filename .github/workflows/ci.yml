@@ -7,7 +7,7 @@ on:
   pull_request:
 
 jobs:
-  quality-and-tests:
+  quality-and-unit-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -30,5 +30,46 @@ jobs:
       - name: Run strict Mypy type checks
         run: uv run mypy --strict src tests
 
-      - name: Run Pytest suite with coverage
+      - name: Run unit test suite (no external services)
+        run: uv run pytest -m "not integration" --no-cov
+
+  integration-and-coverage:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: insightops
+          POSTGRES_USER: insightops
+          POSTGRES_PASSWORD: insightops_dev
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U insightops -d insightops"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+      qdrant:
+        image: qdrant/qdrant:latest
+        ports:
+          - 6333:6333
+          - 6334:6334
+        options: >-
+          --health-cmd="bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Run full Pytest suite with coverage against isolated test DB
         run: uv run pytest --cov=insightops --cov-report=term-missing

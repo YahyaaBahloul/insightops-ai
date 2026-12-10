@@ -35,7 +35,7 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 2 — Infrastructure, Persistence & Canonical Domain Models
+## [x] Milestone 2 — Infrastructure, Persistence & Canonical Domain Models
 
 **Deliverables:**
 - `docker-compose.yml` running only `postgres:16` (`512m` limit) and `qdrant` (`768m` limit) with persistent volumes and health checks.
@@ -45,10 +45,10 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 - Live Postgres/Qdrant readiness probes wired into `/api/v1/health/ready`.
 
 **Acceptance Criteria:**
-- [ ] `docker compose up -d` brings up healthy Postgres and Qdrant containers within `<= 1.3 GiB` total container memory.
-- [ ] Alembic migrations upgrade/downgrade cleanly from scratch.
-- [ ] Read-only DB role rejects `INSERT`/`UPDATE`/`DDL` and cancels queries exceeding `5s`.
-- [ ] All quality gates and integration tests pass with `>= 90%` coverage.
+- [x] `docker compose up -d` brings up healthy Postgres and Qdrant containers within `<= 1.3 GiB` total container memory.
+- [x] Alembic migrations upgrade/downgrade cleanly from scratch.
+- [x] Read-only DB role rejects `INSERT`/`UPDATE`/`DDL` and cancels queries exceeding `5s`.
+- [x] All quality gates and integration tests pass with `>= 90%` coverage.
 
 ---
 
