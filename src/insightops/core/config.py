@@ -1,0 +1,77 @@
+"""Typed runtime configuration for InsightOps AI."""
+
+from enum import StrEnum
+from functools import lru_cache
+from typing import Self
+
+from pydantic import Field, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class AppEnvironment(StrEnum):
+    """Supported application execution environments."""
+
+    LOCAL = "local"
+    TEST = "test"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class LogLevel(StrEnum):
+    """Supported logging verbosity levels."""
+
+    DEBUG = "DEBUG"
+    INFO = "INFO"
+    WARNING = "WARNING"
+    ERROR = "ERROR"
+    CRITICAL = "CRITICAL"
+
+
+class LogFormat(StrEnum):
+    """Supported structured log output formats."""
+
+    CONSOLE = "console"
+    JSON = "json"
+
+
+class Settings(BaseSettings):
+    """Application settings loaded from environment variables and optional `.env`."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="INSIGHTOPS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        frozen=True,
+        case_sensitive=False,
+    )
+
+    app_name: str = Field(default="InsightOps AI", min_length=1)
+    app_version: str = Field(default="0.1.0", min_length=1)
+    app_env: AppEnvironment = AppEnvironment.LOCAL
+    debug: bool = False
+    host: str = Field(default="127.0.0.1", min_length=1)
+    port: int = Field(default=8000, ge=1, le=65535)
+    api_v1_prefix: str = Field(default="/api/v1", pattern=r"^/.+")
+
+    log_level: LogLevel = LogLevel.INFO
+    log_format: LogFormat = LogFormat.CONSOLE
+
+    memory_warn_available_mib: int = Field(default=1024, ge=64, le=65536)
+    swap_warn_used_mib: int = Field(default=9216, ge=256, le=131072)
+    swap_warn_percent: float = Field(default=85.0, ge=1.0, le=100.0)
+
+    api_key: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _validate_environment_invariants(self) -> Self:
+        """Prevent unsafe debug configuration in production."""
+        if self.app_env == AppEnvironment.PRODUCTION and self.debug:
+            raise ValueError("debug mode must be disabled when app_env is production")
+        return self
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return a cached Settings instance."""
+    return Settings()

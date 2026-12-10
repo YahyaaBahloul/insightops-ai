@@ -1,0 +1,49 @@
+# Python & uv
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# Caches & Coverage
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# Local Models & Generated Data
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+models/
+data/
+*.duckdb*
+*.sqlite*
+.qdrant/
+.postgres/
+
+# Frontend (Milestone 7)
+frontend/node_modules/
+frontend/.next/
+
+# OS & Editors
+.DS_Store
+*.swp
+.idea/
+.vscode/
