@@ -1,15 +1,17 @@
-"""SQLAlchemy 2.0 ORM definitions for canonical entities, KG, investigations, and audits."""
+"""SQLAlchemy 2.0 ORM definitions for canonical entities, KG, investigations, and ingestion."""
 
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
     Index,
+    Integer,
     MetaData,
     String,
     Text,
@@ -209,6 +211,128 @@ class AuditLogRecord(Base):
     resource_type: Mapped[str | None] = mapped_column(String(128), nullable=True)
     resource_id: Mapped[str | None] = mapped_column(String(256), nullable=True)
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+
+
+class IngestionJobRecord(Base):
+    """Tracks individual ingestion pipeline executions and outcomes."""
+
+    __tablename__ = "ingestion_jobs"
+    __table_args__ = (
+        CheckConstraint("row_count IS NULL OR row_count >= 0", name="ingestion_jobs_row_count"),
+        CheckConstraint("chunk_count >= 0", name="ingestion_jobs_chunk_count"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    source_uri: Mapped[str] = mapped_column(String(1024), nullable=False, index=True)
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    parser_tier: Mapped[str] = mapped_column(String(16), nullable=False)
+    row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, nullable=False, default=dict
+    )
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+
+
+class SourceDocumentRecord(Base):
+    """Canonical metadata for ingested files keyed by SHA-256 content hash."""
+
+    __tablename__ = "source_documents"
+    __table_args__ = (
+        CheckConstraint(
+            "page_count IS NULL OR page_count >= 1", name="source_documents_page_count"
+        ),
+        CheckConstraint("row_count IS NULL OR row_count >= 0", name="source_documents_row_count"),
+        CheckConstraint("chunk_count >= 0", name="source_documents_chunk_count"),
+        CheckConstraint("char_count >= 0", name="source_documents_char_count"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    ingestion_job_id: Mapped[UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    source_uri: Mapped[str] = mapped_column(String(1024), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(512), nullable=False)
+    mime_type: Mapped[str] = mapped_column(String(128), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    parser_tier: Mapped[str] = mapped_column(String(16), nullable=False)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    row_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    char_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, nullable=False, default=dict
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(UTC),
+    )
+
+
+class DocumentChunkRecord(Base):
+    """Persisted span-preserving text chunks for deterministic provenance."""
+
+    __tablename__ = "document_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "chunk_index", name="document_id_chunk_index"),
+        CheckConstraint("chunk_index >= 0", name="document_chunks_chunk_index"),
+        CheckConstraint("page_number >= 1", name="document_chunks_page_number"),
+        CheckConstraint("char_start >= 0", name="document_chunks_char_start"),
+        CheckConstraint("char_end > char_start", name="document_chunks_span_order"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PG_UUID(as_uuid=True), primary_key=True)
+    document_id: Mapped[UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("source_documents.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    chunk_id: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_start: Mapped[int] = mapped_column(Integer, nullable=False)
+    char_end: Mapped[int] = mapped_column(Integer, nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    section_heading: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    is_table: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    content_hash: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(
+        "metadata", JSONB, nullable=False, default=dict
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

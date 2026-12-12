@@ -15,12 +15,23 @@ from insightops.domain.epistemic import (
     Hypothesis,
 )
 from insightops.domain.evidence import EvidenceRef, EvidenceSourceType
+from insightops.domain.ingestion import (
+    DocumentChunk,
+    IngestionJob,
+    IngestionJobStatus,
+    ParserTier,
+    SourceDocument,
+    SourceKind,
+    chunk_id_to_uuid,
+    compute_chunk_id,
+)
 from insightops.domain.knowledge_graph import KGEdge, KGNode
 
 __all__ = [
     "AliasMatchMethod",
     "Claim",
     "ContradictionWitness",
+    "DocumentChunk",
     "Entity",
     "EntityAlias",
     "EntityResolutionResult",
@@ -29,7 +40,14 @@ __all__ = [
     "EvidenceRef",
     "EvidenceSourceType",
     "Hypothesis",
+    "IngestionJob",
+    "IngestionJobStatus",
     "KGEdge",
     "KGNode",
+    "ParserTier",
+    "SourceDocument",
+    "SourceKind",
+    "chunk_id_to_uuid",
+    "compute_chunk_id",
     "normalize_entity_name",
 ]

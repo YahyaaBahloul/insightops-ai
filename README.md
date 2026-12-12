@@ -1,78 +1,64 @@
-# InsightOps AI
+# InsightOps AI — Une IA qui montre ses preuves
 
-A local-first, neuro-symbolic, multi-agent business investigation platform engineered for Apple Silicon (M1, 16 GiB unified memory).
 
-InsightOps AI answers complex enterprise questions (e.g., *"Why did gross profit decline during the last 90 days?"*) by pairing LLM semantic reasoning with deterministic SQL/DuckDB analytics, hybrid document retrieval, knowledge graph traversal, and formal symbolic verification—never inventing numbers, sources, or causal relationships.
+Les organisations veulent utiliser l'IA sur leurs dossiers sensibles (finances, contrats, audits, dossiers publics), mais elles se heurtent à trois blocages :
+1. **L'IA peut inventer des chiffres** ou tirer des conclusions fausses avec aplomb.
+2. **Les données doivent souvent quitter l'entreprise** vers des serveurs tiers (risque RGPD / AI Act).
+3. **On ne sait pas d'où vient la réponse**, ce qui rend toute décision impossible à auditer.
 
----
-
-## Architecture Overview
-
-```mermaid
-flowchart TB
-    API["FastAPI Layer (src/insightops/api/)"] --> ORCH["LangGraph Orchestrator (Milestone 5)"]
-    ORCH --> AGENTS["Specialist Agents (SQL, Docs, KG, Hypothesis, Critic, Synthesis)"]
-    AGENTS --> SYM["Symbolic Verifier (Datalog, Accounting Identities, Temporal Rules)"]
-    AGENTS --> MPROV["ModelProvider (Ollama Metal / Optional Remote)"]
-    AGENTS --> INFRA["PostgreSQL 16 + Qdrant (Docker Compose, Capped) + DuckDB"]
-```
-
-### Core Engineering Principles
-- **Apple M1 16 GiB Budget**: FastAPI, embeddings (`bge-small-en-v1.5`), reranking, DuckDB, and symbolic reasoning run natively on macOS `arm64`. Docker is restricted strictly to PostgreSQL 16 and Qdrant (`<= 1.3 GiB` container limits).
-- **Neuro-Symbolic Separation**: LLMs propose queries, relations, and hypotheses; deterministic symbolic checks verify arithmetic conservation, Simpson's paradox mix-shifts, temporal precedence, Datalog policy rules, and `EvidenceRef` citations.
-- **Modular-Monolith Layout**: All code lives under `src/insightops/` with strict unidirectional boundaries (only `core` and `api` exist in Milestone 1—no empty placeholder packages).
+**InsightOps AI** est un prototype qui tourne entièrement en local (sur une machine standard), fait vérifier chaque calcul et chaque règle par un programme classique, et cite la source exacte de chaque affirmation. S'il manque des éléments, il répond explicitement **« preuves insuffisantes »** au lieu de deviner.
 
 ---
 
-## Current Repository Structure (Milestone 1)
+## Comment ça marche 
 
-```text
-insightops-ai/
-├── AGENTS.md                 # Engineering & M1 hardware invariants (CLAUDE.md, .agent.md symlink here)
-├── ROADMAP.md                # Incremental Milestones 0-8 with acceptance criteria
-├── pyproject.toml            # uv project metadata, ruff, mypy --strict, pytest config
-├── .python-version           # Pinned Python 3.12 (arm64)
-├── .github/workflows/ci.yml  # Automated lint, typecheck, and coverage CI
-├── docs/decisions/           # Architecture Decision Records (ADRs 0001-0003)
-├── src/insightops/
-│   ├── main.py               # FastAPI factory, lifespan, RequestContextMiddleware
-│   ├── core/                 # Settings, structlog + contextvars, errors, M1 RAM/swap diagnostics
-│   └── api/v1/               # /health/live, /health/ready, /system/diagnostics
-└── tests/
-    ├── unit/                 # Config, logging, and system diagnostics tests
-    └── integration/          # FastAPI async endpoint, readiness, and error envelope tests
-```
+Le système sépare deux rôles, comme en comptabilité où la personne qui saisit n'est jamais celle qui contrôle :
+
+| Rôle | En clair | Côté technique |
+| :--- | :--- | :--- |
+| **Le Détective** | Comprend la question, fouille les tableaux et les documents, et propose des pistes. | Modèle de langage (LLM) open source exécuté localement et interchangeable. |
+| **Le Juge** | Refait chaque calcul, vérifie la chronologie, applique les règles des contrats, rejette ce qui ne tient pas et explique pourquoi. | Moteur de vérification déterministe (code classique : même entrée = même résultat). |
+
+L'IA est douée pour lire, chercher et formuler ; elle n'est pas fiable pour compter ni pour appliquer un règlement strict. Un programme classique fait exactement l'inverse. Chacun reste sur son point fort.
 
 ---
 
-## Local Development & Verification
+## Un exemple concret *(scénario illustratif sur données fictives)*
 
-### 1. Sync Native `arm64` Python 3.12 Environment
-```bash
-uv sync
-```
+> **Question posée :** « Pourquoi notre taux de performance a-t-il baissé ce trimestre ? Y a-t-il des dossiers non conformes ? »
 
-### 2. Run Quality Gates
-```bash
-uv run ruff check .
-uv run ruff format --check .
-uv run mypy --strict src tests
-uv run pytest --cov=insightops --cov-report=term-missing
-```
-
-### 3. Start Local API Server
-```bash
-uv run uvicorn insightops.main:create_app --factory --reload --host 127.0.0.1 --port 8000
-```
-
-Available Milestone 1 endpoints:
-- `GET /api/v1/health/live` — Liveness probe
-- `GET /api/v1/health/ready` — Extensible readiness registry probe
-- `GET /api/v1/system/diagnostics` — Live Apple Silicon `arm64` RAM, swap, and process RSS telemetry
+* **Une IA classique** regarde la moyenne globale qui baisse et répond : *« Les équipes sont moins performantes ce trimestre. »*
+* **InsightOps AI** croise les chiffres par zone et montre que **chaque région s'est en réalité améliorée**, mais qu'un afflux de dossiers plus complexes dans une zone précise tire la moyenne globale vers le bas. Il signale aussi **3 dossiers dépassant le plafond prévu au contrat**, avec le renvoi direct vers la ligne exacte de la base de données et le paragraphe exact du PDF.
 
 ---
 
-## Documentation
-- [AGENTS.md](AGENTS.md) — Architectural & hardware rules
-- [ROADMAP.md](ROADMAP.md) — Full project roadmap
-- [docs/decisions/](docs/decisions/) — Architecture Decision Records (`0001`–`0003`)
+## Où en est le projet
+
+* **Fait et testé :** lecture de tableaux de données et de documents (PDF/Word) avec mémorisation de la page et de la position exacte des extraits, recherche combinée (par sens et par mots-clés exacts), journalisation de chaque action, et accès base de données verrouillé en lecture seule. L'infrastructure actuelle tourne sur un simple ordinateur portable (16 Go de RAM).
+* **En cours :** construction du **Juge** (vérification des calculs, des dates, des règles métier et des contradictions entre sources) et mise en place d'un banc d'essai pour comparer plusieurs modèles locaux open source.
+* **À venir :** boucle complète d'enquête et d'auto-correction guidée par le Juge, benchmark comparatif chiffré, et interface web d'investigation.
+* **Hypothèse à démontrer :** qu'un petit modèle local encadré par le Juge fasse aussi bien — voire mieux — qu'un gros modèle laissé seul, pour une fraction du coût.
+  * *Mesures prévues lors du benchmark :* taux d'erreurs de calcul, taux de détection des contradictions, exactitude des citations et temps de réponse en local.
+
+---
+
+## Limites connues
+
+* **Dépendance aux règles définies :** le Juge ne contrôle que les règles qu'on lui fournit. Elles doivent être traduites à partir des contrats ou des règlements, puis validées par un référent métier.
+* **Qualité des documents en entrée :** si un PDF scanné ou complexe est mal lu en amont, l'erreur survient avant le Juge. Un mode de lecture renforcé est prévu à la demande, et son taux d'erreur fera partie des mesures du benchmark.
+* **Maturité :** il s'agit d'un prototype d'ingénierie en cours de construction sur des jeux de données synthétiques, pas d'un produit déjà déployé en production.
+
+---
+
+## Démarche
+
+Projet conçu et développé seul de bout en bout avec une exigence de production dès le départ (code modulaire, tests automatisés, séparation stricte entre prototype métier et documentation technique). L'architecture détaillée et les choix d'ingénierie sont documentés séparément dans le dépôt.
+
+---
+
+## Mini-glossaire
+
+* **LLM :** programme d'IA capable de comprendre et de générer du texte.
+* **On-premise (en local) :** installé directement sur les serveurs de l'entreprise ; aucune donnée ne sort à l'extérieur.
+* **Déterministe :** un programme sans part de hasard qui donne toujours exactement le même résultat pour les mêmes données.
+* **Hallucination :** situation où une IA invente une information fausse mais formulée de manière convaincante.

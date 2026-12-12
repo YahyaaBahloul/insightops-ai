@@ -19,7 +19,7 @@ from insightops.persistence import Base, DatabaseManager
 
 
 def test_sqlalchemy_metadata_tables_constraints_and_trigram_index() -> None:
-    """Base.metadata defines all canonical tables, constraints, and GIN trigram index."""
+    """Base.metadata defines all canonical and ingestion tables, constraints, and GIN index."""
     expected_tables = {
         "entities",
         "entity_aliases",
@@ -27,8 +27,16 @@ def test_sqlalchemy_metadata_tables_constraints_and_trigram_index() -> None:
         "kg_edges",
         "investigations",
         "audit_logs",
+        "ingestion_jobs",
+        "source_documents",
+        "document_chunks",
     }
     assert set(Base.metadata.tables.keys()) == expected_tables
+
+    chunks_table = Base.metadata.tables["document_chunks"]
+    chunk_checks = {c.name for c in chunks_table.constraints if c.name is not None}
+    assert "ck_document_chunks_document_chunks_span_order" in chunk_checks
+    assert "ck_document_chunks_document_chunks_page_number" in chunk_checks
 
     aliases_table = Base.metadata.tables["entity_aliases"]
     index_names = {str(idx.name): idx for idx in aliases_table.indexes}
