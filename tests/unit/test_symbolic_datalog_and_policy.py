@@ -271,3 +271,55 @@ def test_policy_compliance_evaluator_commercial_and_public_sector_ceilings() -> 
     assert violations[0].counterexample is not None
     assert violations[0].counterexample.conflicting_ids == ("discount_cap", "proposed_discount")
     assert violations[0].counterexample.observed["delta_from_threshold"] == pytest.approx(2.5)
+
+
+def test_datalog_rule_derivation_not_shadowed_by_edb_fact() -> None:
+    """An EDB fact sharing a head predicate must never suppress formal Datalog rule derivation."""
+    ev = (_doc_ev("doc:registry.pdf"),)
+    store = FactStore(
+        relational_facts=[
+            RelationalFact(
+                fact_id="f1",
+                predicate="DIRECTOR_OF",
+                subject="alice_dupont",
+                target="holding_alpha",
+                evidence=ev,
+            ),
+            RelationalFact(
+                fact_id="f2",
+                predicate="SUBSIDIARY_OF",
+                subject="vendor_hexagone",
+                target="holding_alpha",
+                evidence=ev,
+            ),
+            RelationalFact(
+                fact_id="f3",
+                predicate="AWARDS_CONTRACT_TO",
+                subject="alice_dupont",
+                target="vendor_hexagone",
+                evidence=ev,
+            ),
+            # Redundant EDB assertion (e.g. echoed by an LLM from KG summary)
+            RelationalFact(
+                fact_id="llm_echo",
+                predicate="CONFLICT_OF_INTEREST",
+                subject="alice_dupont",
+                target="vendor_hexagone",
+                evidence=ev,
+            ),
+        ]
+    )
+
+    verifier = TemporalAndDatalogVerifier()
+    evaluation, findings = verifier.verify_datalog_rules(
+        store,
+        DEFAULT_CONFLICT_OF_INTEREST_RULES,
+        flag_predicates=("CONFLICT_OF_INTEREST",),
+    )
+
+    assert evaluation.converged is True
+    assert len(findings) == 1
+    assert findings[0].passed is False
+    assert findings[0].rule_name == "datalog_conflict_of_interest"
+    assert findings[0].counterexample is not None
+    assert set(findings[0].counterexample.conflicting_ids) == {"f1", "f2", "f3"}

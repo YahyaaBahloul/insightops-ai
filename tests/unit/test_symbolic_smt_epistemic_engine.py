@@ -394,3 +394,41 @@ def test_engine_verified_refuted_and_insufficient_evidence_outcomes() -> None:
     insuff_report = engine.verify(empty_store, hypotheses=[ungrounded_hyp])
     assert insuff_report.overall_status == EpistemicStatus.INSUFFICIENT_EVIDENCE
     assert any(v.rule_name == "epistemic_ungrounded_hypothesis" for v in insuff_report.violations)
+
+
+def test_epistemic_cross_modality_numeric_vs_policy_contradiction() -> None:
+    """SQL numeric record breaching a Document policy cap emits a cross-source Contradiction."""
+    sql_ev = (_sql_ev("sql:invoice_ledger"),)
+    doc_ev = (_doc_ev("doc:signed_contract.pdf", (0, 60)),)
+    store = FactStore(
+        numeric_facts=[
+            NumericFact(
+                fact_id="sql_discount",
+                metric="discount_pct",
+                value=18.0,
+                entity="ACME-2026",
+                period="2026",
+                unit="percent",
+                evidence=sql_ev,
+            )
+        ],
+        policy_rules=[
+            PolicyRule(
+                rule_id="contract_cap",
+                name="Signed Contract Discount Cap",
+                metric="discount_pct",
+                operator=PolicyOperator.LE,
+                threshold=12.5,
+                entity_scope="ACME-2026",
+                period_scope="2026",
+                evidence=doc_ev,
+            )
+        ],
+    )
+
+    report = SymbolicVerificationEngine().verify(store, run_smt_fact_store_check=True)
+    assert report.overall_status == EpistemicStatus.CONTRADICTED
+    assert any(
+        c.rule_name == "epistemic_cross_source_policy_contradiction" for c in report.contradictions
+    )
+    assert any(v.rule_name == "smt_fact_store_consistency_unsat_core" for v in report.violations)

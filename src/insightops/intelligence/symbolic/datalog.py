@@ -384,6 +384,7 @@ class TemporalAndDatalogVerifier:
             known[key] = tuple(sorted(set(existing_prov).union({rel.fact_id})))
 
         derived: list[DerivedFact] = []
+        derived_keys: set[tuple[str, tuple[str, ...]]] = set()
         converged = False
         iterations = 0
 
@@ -392,8 +393,8 @@ class TemporalAndDatalogVerifier:
             added_this_round = False
             for rule in rules:
                 for fact_key, provenance in _evaluate_rule(rule, known):
-                    if fact_key not in known:
-                        known[fact_key] = provenance
+                    if fact_key not in derived_keys:
+                        derived_keys.add(fact_key)
                         derived.append(
                             DerivedFact(
                                 predicate=fact_key[0],
@@ -402,6 +403,9 @@ class TemporalAndDatalogVerifier:
                                 source_fact_ids=provenance,
                             )
                         )
+                        added_this_round = True
+                    if fact_key not in known:
+                        known[fact_key] = provenance
                         added_this_round = True
             if not added_this_round:
                 converged = True

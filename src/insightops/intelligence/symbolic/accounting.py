@@ -1,7 +1,9 @@
 """Deterministic accounting identities, variance conservation, and Simpson's paradox checks."""
 
+import re
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -85,6 +87,122 @@ def _dedup_evidence(*fact_lists: Sequence[EvidenceRef]) -> tuple[EvidenceRef, ..
                 seen.add(key)
                 out.append(ref)
     return tuple(out)
+
+
+_TEMPORAL_COL_HINTS: tuple[str, ...] = (
+    "period",
+    "quarter",
+    "month",
+    "year",
+    "date",
+    "time",
+    "semester",
+    "week",
+)
+_PERIOD_VALUE_RE = re.compile(r"^(\d{4}(-?(Q[1-4]|[01]\d|S[12]))?|Q[1-4])$", re.IGNORECASE)
+
+
+def _is_real_number(val: Any) -> bool:
+    return isinstance(val, (int, float)) and not isinstance(val, bool)
+
+
+def infer_mix_shift_segments_from_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    evidence: Sequence[EvidenceRef],
+) -> list[SegmentPeriodPerformance]:
+    """Deterministically detect generic two-period `(segment, period, num <= den)` tables."""
+    if len(rows) < 4 or not evidence:
+        return []
+
+    columns = list(rows[0].keys())
+    str_cols = [
+        col
+        for col in columns
+        if all(isinstance(row.get(col), str) and str(row.get(col)).strip() for row in rows)
+    ]
+    num_cols = [col for col in columns if all(_is_real_number(row.get(col)) for row in rows)]
+    if len(str_cols) < 2 or len(num_cols) < 2:
+        return []
+
+    period_col: str | None = None
+    for col in str_cols:
+        distinct_vals = sorted({str(row[col]).strip() for row in rows})
+        if len(distinct_vals) != 2:
+            continue
+        col_lower = col.lower()
+        if any(hint in col_lower for hint in _TEMPORAL_COL_HINTS) or all(
+            _PERIOD_VALUE_RE.match(v) for v in distinct_vals
+        ):
+            period_col = col
+            break
+    if period_col is None:
+        return []
+
+    periods = sorted({str(row[period_col]).strip() for row in rows})
+    p1_label, p2_label = periods[0], periods[1]
+
+    segment_col: str | None = None
+    for col in str_cols:
+        if col == period_col:
+            continue
+        pair_counts: dict[tuple[str, str], int] = defaultdict(int)
+        by_seg: dict[str, set[str]] = defaultdict(set)
+        for row in rows:
+            seg = str(row[col]).strip()
+            per = str(row[period_col]).strip()
+            pair_counts[(seg, per)] += 1
+            by_seg[seg].add(per)
+        if max(pair_counts.values()) == 1 and sum(len(ps) == 2 for ps in by_seg.values()) >= 2:
+            segment_col = col
+            break
+    if segment_col is None:
+        return []
+
+    # Find genuine bounded proportion pair (0 <= numerator <= denominator, denominator > 0)
+    candidate_pairs: list[tuple[float, str, str]] = []
+    for num_col in num_cols:
+        for den_col in num_cols:
+            if num_col == den_col:
+                continue
+            nums = [float(row[num_col]) for row in rows]
+            dens = [float(row[den_col]) for row in rows]
+            if (
+                all(d > 0.0 for d in dens)
+                and all(0.0 <= n <= d for n, d in zip(nums, dens, strict=True))
+                and any(n < d for n, d in zip(nums, dens, strict=True))
+            ):
+                candidate_pairs.append((sum(dens), num_col, den_col))
+    if not candidate_pairs:
+        return []
+
+    candidate_pairs.sort(reverse=True)
+    _, best_num_col, best_den_col = candidate_pairs[0]
+
+    by_segment: dict[str, dict[str, tuple[float, float]]] = defaultdict(dict)
+    for row in rows:
+        seg = str(row[segment_col]).strip()
+        per = str(row[period_col]).strip()
+        by_segment[seg][per] = (float(row[best_num_col]), float(row[best_den_col]))
+
+    ev_tuple = tuple(evidence)
+    segments: list[SegmentPeriodPerformance] = []
+    for seg in sorted(by_segment):
+        per_map = by_segment[seg]
+        if p1_label in per_map and p2_label in per_map:
+            p1_n, p1_d = per_map[p1_label]
+            p2_n, p2_d = per_map[p2_label]
+            segments.append(
+                SegmentPeriodPerformance(
+                    segment=seg,
+                    p1_numerator=p1_n,
+                    p1_denominator=p1_d,
+                    p2_numerator=p2_n,
+                    p2_denominator=p2_d,
+                    evidence=ev_tuple,
+                )
+            )
+    return segments
 
 
 class AccountingVerifier:

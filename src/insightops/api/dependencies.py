@@ -6,12 +6,18 @@ from typing import cast
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from insightops.orchestration import InvestigationOrchestrator
 from insightops.persistence.database import DatabaseManager
 
 
 def get_db_manager(request: Request) -> DatabaseManager:
     """Return the application DatabaseManager from FastAPI state."""
     return cast(DatabaseManager, request.app.state.db_manager)
+
+
+def get_orchestrator(request: Request) -> InvestigationOrchestrator:
+    """Return the application InvestigationOrchestrator from FastAPI state."""
+    return cast(InvestigationOrchestrator, request.app.state.orchestrator)
 
 
 async def get_db_session(request: Request) -> AsyncIterator[AsyncSession]:

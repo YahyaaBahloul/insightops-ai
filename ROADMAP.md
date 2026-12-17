@@ -80,17 +80,17 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 5 — Specialist Agent Tools & Bounded LangGraph Orchestration
+## [x] Milestone 5 — Specialist Agent Tools & Bounded LangGraph Orchestration
 
 **Deliverables:**
-- Typed specialist tools (`src/insightops/agents/`): `sqlglot`-guarded read-only SQL runner (`SELECT`/`WITH` only), hybrid document retriever, NetworkX KG traversal, and DuckDB variance analyzer.
-- Eight logical agent roles (Planner, Data Discovery, SQL Analyst, Document Analyst, KG Analyst, Hypothesis Investigator, Critic, Synthesis) sharing one `ModelProvider`.
-- Bounded LangGraph state machine (`src/insightops/orchestration/`) with `max_iterations`, duplicate tool-call fingerprinting, Postgres checkpoints, and `INSUFFICIENT_EVIDENCE` termination state.
+- Typed specialist tools (`src/insightops/agents/tools/`): `sqlglot`-guarded read-only SQL runner (`SafeSQLTool`, `SELECT`/`WITH` only, `insightops_ro`, live schema/value catalog, single-period baseline gap detection), hybrid document retriever (`DocumentSearchTool`), NetworkX/Datalog KG traversal (`KnowledgeGraphTool` with live entity catalog), and deterministic tool-call fingerprinting (`ToolRegistry`).
+- Bounded neuro-symbolic LangGraph state machine (`src/insightops/orchestration/`) with typed `DetectiveToolPlan`, Epistemic Coverage Gate, deterministic SQL mix-shift inference, cross-modality contradiction detection, `max_iterations` self-correction loop, and PostgreSQL audit persistence (`InvestigationRepository`).
+- Investigation REST API (`POST /api/v1/investigations`, `GET /api/v1/investigations/{investigation_id}`) and realistic France Travail-style live + mock end-to-end demo (`scripts/run_demo_investigation.py`).
 
 **Acceptance Criteria:**
-- [ ] Multi-step investigations execute end-to-end against real Postgres + Qdrant + Ollama without exceeding iteration or memory budgets.
-- [ ] Malicious or malformed SQL proposed by an LLM is blocked by `sqlglot` before touching PostgreSQL.
-- [ ] Refuted hypotheses trigger bounded re-investigation or emit explicit `ContradictionWitness` / `INSUFFICIENT_EVIDENCE` outputs.
+- [x] Multi-step investigations execute end-to-end against real Postgres + Qdrant + Ollama (`qwen3.5:4b`) without exceeding iteration or memory budgets.
+- [x] Malicious or malformed SQL proposed by an LLM is blocked by `sqlglot` before touching PostgreSQL.
+- [x] Refuted hypotheses trigger bounded re-investigation or emit explicit `ContradictionWitness` / `CounterexampleWitness` / `INSUFFICIENT_EVIDENCE` outputs with deduplicated `EvidenceRef` provenance.
 
 ---
 

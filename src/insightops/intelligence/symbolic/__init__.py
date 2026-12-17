@@ -6,6 +6,7 @@ from insightops.intelligence.symbolic.accounting import (
     SegmentMixShiftDetail,
     SegmentPeriodPerformance,
     SegmentVarianceCheck,
+    infer_mix_shift_segments_from_rows,
 )
 from insightops.intelligence.symbolic.datalog import (
     CAUSAL_PREDICATES,
@@ -80,4 +81,5 @@ __all__ = [
     "VerificationReport",
     "VerificationSeverity",
     "Z3ConstraintSolver",
+    "infer_mix_shift_segments_from_rows",
 ]

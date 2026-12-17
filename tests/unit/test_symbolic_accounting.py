@@ -15,6 +15,7 @@ from insightops.intelligence.symbolic import (
     SegmentVarianceCheck,
     TemporalEvent,
     VerificationSeverity,
+    infer_mix_shift_segments_from_rows,
 )
 
 
@@ -355,3 +356,21 @@ def test_simpsons_paradox_mix_shift_decomposition_both_directions_and_aligned() 
     assert aligned.simpsons_paradox_detected is False
     assert aligned.direction == "aligned"
     assert aligned.finding.passed is True
+
+
+def test_infer_mix_shift_segments_from_generic_sql_rows() -> None:
+    """infer_mix_shift_segments_from_rows detects arbitrary two-period rate tables."""
+    ev = (_sql_ev("sql:commercial_margin"),)
+    rows = [
+        {"channel": "Enterprise", "quarter": "2026-Q2", "gross_profit": 30.0, "revenue": 50.0},
+        {"channel": "Enterprise", "quarter": "2026-Q3", "gross_profit": 18.6, "revenue": 30.0},
+        {"channel": "SMB", "quarter": "2026-Q2", "gross_profit": 16.0, "revenue": 50.0},
+        {"channel": "SMB", "quarter": "2026-Q3", "gross_profit": 33.3, "revenue": 90.0},
+    ]
+    segments = infer_mix_shift_segments_from_rows(rows, evidence=ev)
+    assert len(segments) == 2
+    decomp = AccountingVerifier().analyze_mix_shift("Commercial Margin", segments)
+    assert decomp.simpsons_paradox_detected is True
+    assert decomp.direction == "segments_improved_aggregate_declined"
+    # Non-two-period or too-small tables return []
+    assert infer_mix_shift_segments_from_rows(rows[:2], evidence=ev) == []

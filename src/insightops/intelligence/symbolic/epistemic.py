@@ -6,7 +6,12 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from insightops.domain.epistemic import Claim, ContradictionWitness, EpistemicStatus, Hypothesis
 from insightops.domain.evidence import EvidenceRef
-from insightops.intelligence.symbolic.fact_store import FactStore, NumericFact, RelationalFact
+from insightops.intelligence.symbolic.fact_store import (
+    FactStore,
+    NumericFact,
+    PolicyOperator,
+    RelationalFact,
+)
 from insightops.intelligence.symbolic.models import (
     CounterexampleWitness,
     VerificationFinding,
@@ -34,6 +39,28 @@ def _fact_claim_uuid(fact_id: str, claim_links: Mapping[str, UUID] | None) -> UU
 
 def _source_signature(evidence: Sequence[EvidenceRef]) -> frozenset[tuple[str, str]]:
     return frozenset((ref.source_type.value, ref.source_id) for ref in evidence)
+
+
+def _source_types(evidence: Sequence[EvidenceRef]) -> frozenset[str]:
+    return frozenset(ref.source_type.value for ref in evidence)
+
+
+def _policy_violated(
+    observed: float,
+    operator: PolicyOperator,
+    threshold: float,
+    *,
+    epsilon: float = 1e-6,
+) -> bool:
+    if operator == PolicyOperator.LE:
+        return observed > threshold + epsilon
+    if operator == PolicyOperator.LT:
+        return observed >= threshold - epsilon
+    if operator == PolicyOperator.GE:
+        return observed < threshold - epsilon
+    if operator == PolicyOperator.GT:
+        return observed <= threshold + epsilon
+    return abs(observed - threshold) > epsilon
 
 
 def _dedup_evidence(*collections: Sequence[EvidenceRef]) -> tuple[EvidenceRef, ...]:
@@ -326,5 +353,82 @@ class EpistemicVerifier:
                             repair_hint=repair_hint,
                         )
                     )
+
+        # 3. Cross-modality numeric-vs-policy contradictions (e.g. SQL ledger vs PDF policy cap)
+        for rule in fact_store.policy_rules:
+            rule_types = _source_types(rule.evidence)
+            for nf in fact_store.numeric_facts:
+                if nf.metric.lower() != rule.metric.lower():
+                    continue
+                if rule.entity_scope is not None and nf.entity != rule.entity_scope:
+                    continue
+                if rule.period_scope is not None and nf.period != rule.period_scope:
+                    continue
+                if _source_types(nf.evidence) == rule_types:
+                    continue
+                if not _policy_violated(
+                    nf.value,
+                    rule.operator,
+                    rule.threshold,
+                    epsilon=self._numeric_tolerance,
+                ):
+                    continue
+
+                combined_ev = _dedup_evidence(nf.evidence, rule.evidence)
+                src_fact = f"{nf.evidence[0].source_type.value}:{nf.evidence[0].source_id}"
+                src_rule = f"{rule.evidence[0].source_type.value}:{rule.evidence[0].source_id}"
+                delta = round(nf.value - rule.threshold, 6)
+                explanation = (
+                    f"Cross-source policy contradiction for {nf.entity} ({nf.period}) "
+                    f"'{nf.metric}': {src_fact} reports {nf.value} {nf.unit} ({nf.fact_id}), "
+                    f"contradicting {src_rule} policy '{rule.name}' ({rule.rule_id}: "
+                    f"{rule.metric} {rule.operator.value} {rule.threshold}; delta={delta:+.4f})."
+                )
+                witness = ContradictionWitness(
+                    claim_a_id=_fact_claim_uuid(nf.fact_id, claim_links),
+                    claim_b_id=_fact_claim_uuid(rule.rule_id, claim_links),
+                    rule_name="epistemic_cross_source_policy_contradiction",
+                    explanation=explanation,
+                    conflicting_evidence=combined_ev,
+                )
+                contradictions.append(witness)
+
+                repair_hint = (
+                    f"Reconcile cross-source policy breach between {src_fact} "
+                    f"({nf.metric}={nf.value}) and {src_rule} ({rule.metric} "
+                    f"{rule.operator.value} {rule.threshold}). Emit CONTRADICTED status and "
+                    "cite both sources explicitly."
+                )
+                ce = CounterexampleWitness(
+                    layer=VerificationLayer.EPISTEMIC,
+                    rule_name="epistemic_cross_source_policy_contradiction",
+                    explanation=explanation,
+                    conflicting_ids=(nf.fact_id, rule.rule_id),
+                    expected={"condition": f"{rule.metric} {rule.operator.value} {rule.threshold}"},
+                    observed={
+                        nf.fact_id: {"source": src_fact, "value": nf.value},
+                        rule.rule_id: {
+                            "source": src_rule,
+                            "operator": rule.operator.value,
+                            "threshold": rule.threshold,
+                        },
+                        "delta": delta,
+                    },
+                    evidence=combined_ev,
+                    repair_hint=repair_hint,
+                )
+                findings.append(
+                    VerificationFinding(
+                        layer=VerificationLayer.EPISTEMIC,
+                        rule_name="epistemic_cross_source_policy_contradiction",
+                        passed=False,
+                        severity=VerificationSeverity.VIOLATION,
+                        summary=explanation,
+                        details=ce.observed,
+                        evidence=combined_ev,
+                        counterexample=ce,
+                        repair_hint=repair_hint,
+                    )
+                )
 
         return contradictions, findings

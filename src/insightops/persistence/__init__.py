@@ -2,6 +2,7 @@
 
 from insightops.persistence.database import DatabaseManager
 from insightops.persistence.ingestion_repository import IngestionRepository
+from insightops.persistence.investigation_repository import InvestigationRepository
 from insightops.persistence.models import (
     AuditLogRecord,
     Base,
@@ -27,6 +28,7 @@ __all__ = [
     "IngestionJobRecord",
     "IngestionRepository",
     "InvestigationRecord",
+    "InvestigationRepository",
     "KGEdgeRecord",
     "KGNodeRecord",
     "KnowledgeGraphRepository",

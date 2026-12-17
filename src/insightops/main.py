@@ -8,7 +8,13 @@ from uuid import uuid4
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
-from insightops.api.v1 import health_router
+from insightops.agents.tools import (
+    DocumentSearchTool,
+    KnowledgeGraphTool,
+    SafeSQLTool,
+    ToolRegistry,
+)
+from insightops.api.v1 import health_router, investigations_router
 from insightops.api.v1.health import create_default_readiness_registry
 from insightops.core.config import Settings, get_settings
 from insightops.core.errors import register_exception_handlers
@@ -19,6 +25,10 @@ from insightops.core.logging import (
     get_logger,
 )
 from insightops.core.system import evaluate_system_diagnostics
+from insightops.intelligence.llm import ModelProvider, OllamaModelProvider
+from insightops.intelligence.retrieval import HybridRetriever
+from insightops.intelligence.symbolic import SymbolicVerificationEngine
+from insightops.orchestration import InvestigationOrchestrator
 from insightops.persistence.database import DatabaseManager
 
 logger = get_logger(__name__)
@@ -84,13 +94,25 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        provider: ModelProvider | None = getattr(app.state, "model_provider", None)
+        if provider is not None:
+            await provider.close()
+        retriever: HybridRetriever | None = getattr(app.state, "retriever", None)
+        if retriever is not None:
+            await retriever.close()
         db_manager: DatabaseManager | None = getattr(app.state, "db_manager", None)
         if db_manager is not None:
             await db_manager.dispose()
         logger.info("application_stopping", app_name=settings.app_name)
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    *,
+    model_provider: ModelProvider | None = None,
+    retriever: HybridRetriever | None = None,
+    orchestrator: InvestigationOrchestrator | None = None,
+) -> FastAPI:
     """Create and configure the FastAPI application instance."""
     resolved_settings = settings if settings is not None else get_settings()
     configure_logging(
@@ -99,6 +121,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     db_manager = DatabaseManager(resolved_settings)
+    active_provider: ModelProvider = (
+        model_provider
+        if model_provider is not None
+        else OllamaModelProvider.from_settings(resolved_settings)
+    )
+    active_retriever = (
+        retriever if retriever is not None else HybridRetriever.from_settings(resolved_settings)
+    )
+    tool_registry = ToolRegistry(
+        sql_tool=SafeSQLTool(db_manager),
+        retrieval_tool=DocumentSearchTool(active_retriever),
+        kg_tool=KnowledgeGraphTool(db_manager),
+    )
+    active_orchestrator = (
+        orchestrator
+        if orchestrator is not None
+        else InvestigationOrchestrator(
+            provider=active_provider,
+            tool_registry=tool_registry,
+            symbolic_engine=SymbolicVerificationEngine(),
+        )
+    )
 
     app = FastAPI(
         title=resolved_settings.app_name,
@@ -108,6 +152,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = resolved_settings
     app.state.db_manager = db_manager
+    app.state.model_provider = active_provider
+    app.state.retriever = active_retriever
+    app.state.tool_registry = tool_registry
+    app.state.orchestrator = active_orchestrator
     app.state.readiness_registry = create_default_readiness_registry(
         resolved_settings,
         db_manager=db_manager,
@@ -116,5 +164,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     register_exception_handlers(app)
     app.include_router(health_router, prefix=resolved_settings.api_v1_prefix)
+    app.include_router(investigations_router, prefix=resolved_settings.api_v1_prefix)
 
     return app
