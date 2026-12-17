@@ -26,6 +26,14 @@ def test_settings_defaults() -> None:
     assert settings.qdrant_url == "http://127.0.0.1:6333"
     assert settings.qdrant_api_key is None
     assert settings.qdrant_collection_prefix == "insightops"
+    assert settings.ollama_base_url == "http://127.0.0.1:11434"
+    assert settings.ollama_model == "qwen3.5:4b"
+    assert settings.ollama_num_ctx == 8192
+    assert settings.ollama_num_predict is None
+    assert settings.ollama_keep_alive == "5m"
+    assert settings.ollama_timeout_seconds == 120.0
+    assert settings.ollama_enable_thinking is False
+    assert settings.mlflow_tracking_uri == "sqlite:///./mlruns.db"
     assert settings.readiness_probe_timeout_seconds == 2.0
 
 
@@ -77,6 +85,12 @@ def test_settings_rejects_invalid_values() -> None:
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None, qdrant_url="not-a-url")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ollama_base_url="ftp://localhost:11434")
+
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ollama_num_ctx=128)
 
 
 def test_secret_str_is_masked_in_repr_and_str() -> None:

@@ -86,6 +86,20 @@ class Settings(BaseSettings):
         pattern=r"^[a-zA-Z0-9_-]+$",
     )
 
+    ollama_base_url: str = Field(default="http://127.0.0.1:11434", pattern=r"^https?://.+")
+    ollama_model: str = Field(default="qwen3.5:4b", min_length=1, max_length=256)
+    ollama_num_ctx: int = Field(default=8192, ge=512, le=131072)
+    ollama_num_predict: int | None = Field(default=None, ge=1, le=32768)
+    ollama_keep_alive: str = Field(default="5m", min_length=1, max_length=32)
+    ollama_timeout_seconds: float = Field(default=120.0, gt=0.0, le=600.0)
+    ollama_enable_thinking: bool = False
+
+    mlflow_tracking_uri: str = Field(
+        default="sqlite:///./mlruns.db",
+        min_length=1,
+        max_length=512,
+    )
+
     readiness_probe_timeout_seconds: float = Field(default=2.0, gt=0.0, le=30.0)
 
     @model_validator(mode="after")

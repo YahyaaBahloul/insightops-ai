@@ -52,7 +52,7 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 3 — Data Ingestion & Hybrid Retrieval Pipeline
+## [x] Milestone 3 — Data Ingestion & Hybrid Retrieval Pipeline
 
 **Deliverables:**
 - Structured ingestion (`CSV`, `XLSX`, `Parquet`) with DuckDB profiling, schema discovery, and lineage tracking (`src/insightops/ingestion/`).
@@ -61,22 +61,22 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 - Qdrant hybrid indexing with RRF fusion and page/character-span `EvidenceRef` citations.
 
 **Acceptance Criteria:**
-- [ ] End-to-end ingestion of sample CSV/XLSX/PDF/DOCX files preserves full provenance and idempotent re-indexing.
-- [ ] Hybrid search returns ranked chunks with valid `EvidenceRef` page/span metadata without invoking Ollama.
-- [ ] Peak RSS during standard ingestion stays within M1 memory budget without swap spikes.
+- [x] End-to-end ingestion of sample CSV/XLSX/PDF/DOCX files preserves full provenance and idempotent re-indexing.
+- [x] Hybrid search returns ranked chunks with valid `EvidenceRef` page/span metadata without invoking Ollama.
+- [x] Peak RSS during standard ingestion stays within M1 memory budget without swap spikes.
 
 ---
 
-## [ ] Milestone 4 — ModelProvider Abstraction & Symbolic Verification Engine
+## [x] Milestone 4 — ModelProvider Abstraction & Symbolic Verification Engine
 
 **Deliverables:**
-- Provider-agnostic `ModelProvider` protocol (`src/insightops/intelligence/models/`) with `OllamaProvider` (`OLLAMA_MAX_LOADED_MODELS=1`, `num_ctx=8192`, `asyncio.Semaphore(1)`) and optional OpenAI-compatible remote adapter.
-- Local quantized model benchmark (`qwen2.5:3b-instruct-q4_K_M`, `qwen2.5:7b-instruct-q4_K_M`, `llama3.1:8b-instruct-q4_K_M`) measuring TTFT, tokens/sec, JSON adherence, and RAM.
-- Pure-Python Symbolic Verification Engine (`src/insightops/intelligence/symbolic/`): accounting identities, segment variance conservation, Simpson's paradox detector, temporal precedence, Datalog policy rules, contradiction witnesses, and optional Z3 UNSAT cores.
+- Provider-agnostic `ModelProvider` protocol (`src/insightops/intelligence/llm/`) with `OllamaModelProvider` (`OLLAMA_MAX_LOADED_MODELS=1`, `num_ctx=8192`, `asyncio.Semaphore(1)`, native `think` toggle, optional `num_predict` cap, and `flush_model` Docling hook).
+- Local quantized model benchmark (`scripts/benchmark_models.py` + MLflow SQLite `BenchmarkTracker`) comparing `qwen3.5:4b` vs `nanbeige/Nanbeige4.3-3B:q4_k_m` on FR/EN structured extraction & reasoning tasks.
+- Pure-Python + native `arm64` Z3 Symbolic Verification Engine (`src/insightops/intelligence/symbolic/`): accounting identities, segment variance conservation, Simpson's paradox mix-shift decomposition, temporal precedence, bottom-up fixed-point Datalog + NetworkX, policy rules, Z3 minimal UNSAT core extraction, and epistemic grounding/contradiction witnesses.
 
 **Acceptance Criteria:**
-- [ ] `ModelProvider` reliably produces schema-valid Pydantic outputs under `Semaphore(1)` concurrency control.
-- [ ] Symbolic engine deterministically catches planted arithmetic errors, temporal inversions, Simpson's paradox reversals, and missing `EvidenceRef` citations with explicit counterexample witnesses.
+- [x] `ModelProvider` reliably produces schema-valid Pydantic outputs under `Semaphore(1)` concurrency control.
+- [x] Symbolic engine deterministically catches planted arithmetic errors, temporal inversions, Simpson's paradox reversals, and missing `EvidenceRef` citations with explicit counterexample witnesses.
 
 ---
 

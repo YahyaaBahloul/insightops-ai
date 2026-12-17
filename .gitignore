@@ -13,6 +13,7 @@ dist/
 .ruff_cache/
 .pytest_cache/
 .coverage
+.coverage.*
 coverage.xml
 htmlcov/
 
@@ -37,6 +38,12 @@ data/
 *.sqlite*
 .qdrant/
 .postgres/
+
+# Local MLflow Experiment Tracking
+mlruns.db
+mlruns.db-*
+mlruns/
+mlartifacts/
 
 # Frontend (Milestone 7)
 frontend/node_modules/

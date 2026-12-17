@@ -25,6 +25,9 @@ dependencies = [
     "python-docx>=1.1.2,<2.0.0",
     "qdrant-client>=1.13.0,<2.0.0",
     "fastembed>=0.6.0,<1.0.0",
+    "mlflow-skinny>=2.20.0,<4.0.0",
+    "networkx>=3.4.0,<4.0.0",
+    "z3-solver>=4.13.0,<5.0.0",
 ]
 
 [project.optional-dependencies]
@@ -66,6 +69,10 @@ init_forbid_extra = true
 init_typed = true
 warn_required_dynamic_aliases = true
 
+[[tool.mypy.overrides]]
+module = ["z3", "z3.*", "networkx", "networkx.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 minversion = "8.0"
 asyncio_mode = "auto"
@@ -74,6 +81,7 @@ testpaths = ["tests"]
 addopts = ["--strict-markers", "--strict-config", "-ra"]
 markers = [
     "integration: tests requiring live PostgreSQL and Qdrant services",
+    "ollama: tests requiring a live local Ollama server with at least one pulled model",
 ]
 
 [tool.coverage.run]

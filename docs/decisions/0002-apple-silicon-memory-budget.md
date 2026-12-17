@@ -27,3 +27,13 @@ It keeps total InsightOps active RAM footprint within ~6.5–7.5 GiB during acti
 - `GET /api/v1/system/diagnostics` reports `is_native_arm64 = true`, process RSS, and live swap pressure status.
 - Unit tests verify deterministic pressure classification (`healthy`, `low_memory`, `elevated_swap`, `critical`).
 - Milestone 2 and Milestone 6 benchmarks enforce container limits and record peak RSS/swap under load.
+
+## 7. Empirical M1 Measurements (Milestones 3 & 4)
+- **In-Process ONNX Hybrid Retrieval (`fastembed`, `arm64`, zero PyTorch)**:
+  - Baseline Python process RSS: `49.44 MiB` -> steady-state after loading `BAAI/bge-small-en-v1.5` (dense) + `Qdrant/bm25` (sparse) + `Xenova/ms-marco-MiniLM-L-6-v2` (cross-encoder reranker) and running inference: `448.17 MiB` (`+398.73 MiB` total delta; `+304.36 MiB` models-only).
+- **Symbolic Verification Engine (`networkx` + native `arm64` `z3-solver==4.16.0.0`)**:
+  - Verified `libz3.4.16.dylib` executes natively as `Mach-O 64-bit arm64`.
+  - Baseline Python process RSS: `49.75 MiB` -> after importing symbolic engine: `67.67 MiB` (`+17.92 MiB`) -> after full 4-layer verification including Z3 minimal UNSAT core extraction: `90.20 MiB` (**`+40.45 MiB`** total overhead vs. 1.5–4.0 GiB for JVM OWL reasoners).
+- **Local Ollama Model Benchmark (`scripts/benchmark_models.py`, 5 FR/EN structured cases, `num_ctx=8192`)**:
+  - `--no-thinking` mode: **`qwen3.5:4b`** outperformed `nanbeige/Nanbeige4.3-3B:q4_k_m` decisively (**95% accuracy**, **100% JSON adherence**, **0 retries**, **9.0 tok/s**, **+514 MiB swap**) vs. Nanbeige (**74% accuracy**, **4.7 tok/s**, **+1618 MiB swap**). Both models failed `en_regional_table` (`worst_margin_region`), empirically validating the mandatory deterministic symbolic verification layer ("Le Juge").
+  - `--thinking` mode: Unconstrained thinking hit the `120s` `ReadTimeout` on 9/10 cases; default remains `qwen3.5:4b` with `ollama_enable_thinking=False` and optional `ollama_num_predict` token cap for bounded thinking experiments.
