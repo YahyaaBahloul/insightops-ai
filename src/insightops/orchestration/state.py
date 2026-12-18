@@ -204,6 +204,21 @@ class ProposedMixShiftSegment(BaseModel):
     )
 
 
+class ProposedTemporalEvent(BaseModel):
+    """LLM-extracted timestamped event bound to a retrieved EvidenceRef integer index."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    event_id: str = Field(min_length=1, max_length=128)
+    label: str = Field(min_length=1, max_length=256)
+    entity: str = Field(default="global", min_length=1, max_length=256)
+    occurred_at: datetime = Field(description="ISO-8601 timestamp (e.g. '2026-08-15T00:00:00Z').")
+    evidence_idx: int = Field(
+        ge=0,
+        description="Required 0-based integer index from the Retrieved Evidence Catalog.",
+    )
+
+
 class ProposedClaim(BaseModel):
     """LLM-proposed factual claim referencing retrieved EvidenceRef integer indices."""
 
@@ -227,6 +242,7 @@ class DetectiveExtraction(BaseModel):
 
     numeric_facts: list[ProposedNumericFact] = Field(default_factory=list)
     policy_rules: list[ProposedPolicyRule] = Field(default_factory=list)
+    temporal_events: list[ProposedTemporalEvent] = Field(default_factory=list)
     relational_facts: list[ProposedRelationalFact] = Field(default_factory=list)
     mix_shift_segments: list[ProposedMixShiftSegment] = Field(default_factory=list)
     claims: list[ProposedClaim] = Field(default_factory=list)

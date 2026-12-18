@@ -1,6 +1,7 @@
 """Temporal precedence, bottom-up fixed-point Datalog, NetworkX projection, and policy checks."""
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
+from datetime import UTC, date, datetime
 from typing import Any, Self
 
 import networkx as nx
@@ -13,6 +14,7 @@ from insightops.intelligence.symbolic.fact_store import (
     PolicyOperator,
     PolicyRule,
     RelationalFact,
+    TemporalEvent,
 )
 from insightops.intelligence.symbolic.models import (
     CounterexampleWitness,
@@ -156,7 +158,134 @@ DEFAULT_SUPPLY_CHAIN_RULES: tuple[DatalogRule, ...] = (
             DatalogAtom(predicate="IMPACTS", terms=("?b", "?c")),
         ),
     ),
+    DatalogRule(
+        name="disruption_propagates_supply_chain_risk",
+        head=DatalogAtom(predicate="SUPPLY_CHAIN_RISK", terms=("?a", "?target")),
+        body=(
+            DatalogAtom(predicate="DISRUPTED_BY", terms=("?a", "?incident")),
+            DatalogAtom(predicate="IMPACTS", terms=("?a", "?target")),
+        ),
+    ),
+    DatalogRule(
+        name="has_disruption_propagates_supply_chain_risk",
+        head=DatalogAtom(predicate="SUPPLY_CHAIN_RISK", terms=("?a", "?target")),
+        body=(
+            DatalogAtom(predicate="HAS_DISRUPTION", terms=("?a", "?incident")),
+            DatalogAtom(predicate="IMPACTS", terms=("?a", "?target")),
+        ),
+    ),
 )
+
+_TS_COL_HINTS: tuple[str, ...] = (
+    "occurred_at",
+    "timestamp",
+    "event_time",
+    "event_date",
+    "occurred",
+    "date",
+    "created_at",
+    "started_at",
+)
+_EVENT_ID_COL_HINTS: tuple[str, ...] = ("event_id", "incident_id", "code", "id")
+_EVENT_LABEL_COL_HINTS: tuple[str, ...] = ("label", "event_name", "name", "title", "description")
+_EVENT_ENTITY_COL_HINTS: tuple[str, ...] = ("entity", "system", "region", "organization", "service")
+
+
+def _parse_iso_datetime(raw: Any) -> datetime | None:
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo is not None else raw.replace(tzinfo=UTC)
+    if isinstance(raw, date):
+        return datetime(raw.year, raw.month, raw.day, tzinfo=UTC)
+    if not isinstance(raw, str):
+        return None
+    text_val = raw.strip()
+    if len(text_val) < 10 or not (text_val[0:4].isdigit() and text_val[4] == "-"):
+        return None
+    normalized = text_val[:-1] + "+00:00" if text_val.endswith("Z") else text_val
+    try:
+        dt = datetime.fromisoformat(normalized)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
+
+
+def infer_temporal_events_from_rows(
+    rows: Sequence[Mapping[str, Any]],
+    *,
+    evidence: Sequence[EvidenceRef],
+) -> list[TemporalEvent]:
+    """Deterministically infer grounded TemporalEvents from arbitrary timestamped SQL rows."""
+    ev_tuple = tuple(evidence)
+    if not rows or not ev_tuple:
+        return []
+
+    sample = rows[0]
+    cols = list(sample.keys())
+    ts_col: str | None = None
+    for col in cols:
+        if any(h in col.lower() for h in _TS_COL_HINTS) and _parse_iso_datetime(sample.get(col)):
+            ts_col = col
+            break
+    if ts_col is None:
+        for col in cols:
+            if _parse_iso_datetime(sample.get(col)) is not None:
+                ts_col = col
+                break
+    if ts_col is None:
+        return []
+
+    id_col = next((c for c in cols if any(h == c.lower() for h in _EVENT_ID_COL_HINTS)), None)
+    if id_col is None:
+        id_col = next((c for c in cols if any(h in c.lower() for h in _EVENT_ID_COL_HINTS)), None)
+    label_col = next(
+        (c for c in cols if c != ts_col and any(h in c.lower() for h in _EVENT_LABEL_COL_HINTS)),
+        None,
+    )
+    entity_col = next(
+        (c for c in cols if c != ts_col and any(h in c.lower() for h in _EVENT_ENTITY_COL_HINTS)),
+        None,
+    )
+    if id_col is None and label_col is None:
+        return []
+
+    events: list[TemporalEvent] = []
+    seen_ids: set[str] = set()
+    for idx, row in enumerate(rows):
+        occurred_at = _parse_iso_datetime(row.get(ts_col))
+        if occurred_at is None:
+            continue
+        raw_id = str(row.get(id_col, "")).strip() if id_col else ""
+        raw_label = str(row.get(label_col, "")).strip() if label_col else ""
+        event_id = raw_id or raw_label or f"row_event_{idx}"
+        label = raw_label or raw_id or event_id
+        if event_id in seen_ids:
+            continue
+        seen_ids.add(event_id)
+        raw_entity = str(row.get(entity_col, "")).strip() if entity_col else ""
+        events.append(
+            TemporalEvent(
+                event_id=event_id,
+                label=label,
+                entity=raw_entity or "global",
+                occurred_at=occurred_at,
+                evidence=ev_tuple,
+            )
+        )
+    return events
+
+
+def _resolve_event(fact_store: FactStore, ref: str) -> TemporalEvent | None:
+    """Resolve a TemporalEvent by exact event_id, case-insensitive event_id, or label."""
+    direct = fact_store.get_event(ref)
+    if direct is not None:
+        return direct
+    target = ref.strip().lower()
+    if not target:
+        return None
+    for ev in fact_store.temporal_events:
+        if ev.event_id.strip().lower() == target or ev.label.strip().lower() == target:
+            return ev
+    return None
 
 
 def _match_atom(
@@ -252,17 +381,16 @@ class TemporalAndDatalogVerifier:
         for rel in fact_store.relational_facts:
             if rel.predicate.upper() not in CAUSAL_PREDICATES:
                 continue
-            if (
-                fact_store.get_event(rel.subject) is not None
-                and fact_store.get_event(rel.target) is not None
-            ):
-                key = (rel.subject, rel.target, rel.predicate)
+            cause_ev = _resolve_event(fact_store, rel.subject)
+            effect_ev = _resolve_event(fact_store, rel.target)
+            if cause_ev is not None and effect_ev is not None:
+                key = (cause_ev.event_id, effect_ev.event_id, rel.predicate)
                 if key not in seen_pairs:
                     seen_pairs.add(key)
                     links.append(
                         CausalLink(
-                            cause_event_id=rel.subject,
-                            effect_event_id=rel.target,
+                            cause_event_id=cause_ev.event_id,
+                            effect_event_id=effect_ev.event_id,
                             relation=rel.predicate,
                             evidence=rel.evidence,
                         )
@@ -270,8 +398,8 @@ class TemporalAndDatalogVerifier:
 
         findings: list[VerificationFinding] = []
         for link in links:
-            cause = fact_store.get_event(link.cause_event_id)
-            effect = fact_store.get_event(link.effect_event_id)
+            cause = _resolve_event(fact_store, link.cause_event_id)
+            effect = _resolve_event(fact_store, link.effect_event_id)
             if cause is None or effect is None:
                 missing_id = link.cause_event_id if cause is None else link.effect_event_id
                 repair_hint = (

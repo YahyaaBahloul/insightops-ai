@@ -14,6 +14,7 @@ from insightops.orchestration.state import (
     ProposedNumericFact,
     ProposedPolicyRule,
     ProposedRelationalFact,
+    ProposedTemporalEvent,
     SQLToolCall,
     SynthesisNarrative,
 )
@@ -32,6 +33,7 @@ __all__ = [
     "ProposedNumericFact",
     "ProposedPolicyRule",
     "ProposedRelationalFact",
+    "ProposedTemporalEvent",
     "SQLToolCall",
     "SynthesisNarrative",
 ]

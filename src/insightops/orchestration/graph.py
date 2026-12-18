@@ -29,10 +29,12 @@ from insightops.intelligence.symbolic import (
     RelationalFact,
     SegmentPeriodPerformance,
     SymbolicVerificationEngine,
+    TemporalEvent,
     VerificationFinding,
     VerificationLayer,
     VerificationSeverity,
     infer_mix_shift_segments_from_rows,
+    infer_temporal_events_from_rows,
 )
 from insightops.orchestration.state import (
     AuditTraceStep,
@@ -44,6 +46,35 @@ from insightops.orchestration.state import (
 )
 
 logger = get_logger(__name__)
+
+
+_GROUNDED_REFUTATION_PREFIXES: tuple[str, ...] = (
+    "accounting_simpsons_paradox_mix_shift",
+    "temporal_causal_precedence",
+    "datalog_",
+    "policy_",
+)
+
+
+def _is_grounded_world_refutation(finding: VerificationFinding) -> bool:
+    """True for irreducible symbolic refutations proved directly from tool evidence."""
+    return any(finding.rule_name.startswith(prefix) for prefix in _GROUNDED_REFUTATION_PREFIXES)
+
+
+def _tool_returned_substantive_data(rec: ToolExecutionRecord) -> bool:
+    """Check whether a successful tool call actually retrieved non-empty evidence."""
+    if not rec.success:
+        return False
+    if rec.tool_name == "sql_query":
+        return int(rec.payload.get("row_count", 0)) > 0
+    if rec.tool_name == "document_search":
+        hits = rec.payload.get("hits", [])
+        return isinstance(hits, list) and len(hits) > 0
+    matched = rec.payload.get("matched_nodes", [])
+    edges = rec.payload.get("edges", [])
+    return (isinstance(matched, list) and len(matched) > 0) or (
+        isinstance(edges, list) and len(edges) > 0
+    )
 
 
 def _expand_tool_plan(plan: DetectiveToolPlan) -> list[ToolCallRequest]:
@@ -321,6 +352,7 @@ class InvestigationOrchestrator:
         # Phase 1B: Execute planned tools through fingerprint-guarded ToolRegistry
         new_records: list[ToolExecutionRecord] = []
         rel_by_id: dict[str, RelationalFact] = {f.fact_id: f for f in state.relational_facts}
+        temporal_by_id: dict[str, TemporalEvent] = {e.event_id: e for e in state.temporal_events}
         deterministic_mix_segments: dict[str, SegmentPeriodPerformance] = {}
         had_tool_error = False
         needs_baseline_refinement = False
@@ -331,12 +363,12 @@ class InvestigationOrchestrator:
             new_records.append(exec_rec)
             evidence_pool.extend(exec_rec.evidence_refs)
 
-            if exec_rec.success:
+            if exec_rec.success and _tool_returned_substantive_data(exec_rec):
                 succeeded_modalities.add(exec_rec.tool_name)
-                if (
-                    exec_rec.tool_name == "sql_query"
-                    and int(exec_rec.payload.get("row_count", 0)) == 0
-                ):
+            elif exec_rec.success:
+                # Tool succeeded technically but returned 0 rows/chunks/nodes -> missing evidence
+                failed_modalities.add(exec_rec.tool_name)
+                if exec_rec.tool_name == "sql_query":
                     had_tool_error = True
                     zero_hint = (
                         f"[iter {next_iter}] SQL query returned 0 rows "
@@ -345,6 +377,14 @@ class InvestigationOrchestrator:
                     )
                     if zero_hint not in repair_feedback:
                         repair_feedback.append(zero_hint)
+                else:
+                    empty_hint = (
+                        f"[iter {next_iter}] Tool '{exec_rec.tool_name}' returned 0 matches. "
+                        "Broaden query keywords/entity names or abstain with "
+                        "INSUFFICIENT_EVIDENCE if no source record exists."
+                    )
+                    if empty_hint not in repair_feedback:
+                        repair_feedback.append(empty_hint)
             elif not exec_rec.skipped_duplicate:
                 had_tool_error = True
                 failed_modalities.add(exec_rec.tool_name)
@@ -402,7 +442,7 @@ class InvestigationOrchestrator:
             )
 
         # Deterministically derive authoritative two-period (segment, period, num <= den) segments
-        # across all successful SQL tool records; never allow noisy LLM extraction to corrupt them.
+        # and timestamped TemporalEvents across all successful SQL tool records.
         for sql_rec in tool_records:
             if not (sql_rec.success and sql_rec.tool_name == "sql_query"):
                 continue
@@ -413,6 +453,11 @@ class InvestigationOrchestrator:
                     evidence=sql_rec.evidence_refs,
                 ):
                     deterministic_mix_segments.setdefault(seg.segment, seg)
+                for tev in infer_temporal_events_from_rows(
+                    sql_rows,
+                    evidence=sql_rec.evidence_refs,
+                ):
+                    temporal_by_id.setdefault(tev.event_id, tev)
 
         if len(deterministic_mix_segments) < 2:
             for sql_rec in new_records:
@@ -436,6 +481,35 @@ class InvestigationOrchestrator:
                         repair_feedback.append(gap_hint)
 
         deduped_pool = _dedup_evidence(evidence_pool)
+        ref_key_to_idx: dict[
+            tuple[str, str, int | None, int | None, int | None, str | None], int
+        ] = {
+            (
+                ref.source_type.value,
+                ref.source_id,
+                ref.page_number,
+                ref.char_start,
+                ref.char_end,
+                ref.row_digest,
+            ): idx
+            for idx, ref in enumerate(deduped_pool)
+        }
+
+        def _record_evidence_indices(rec: ToolExecutionRecord) -> list[int]:
+            idxs: list[int] = []
+            for ref in rec.evidence_refs:
+                key = (
+                    ref.source_type.value,
+                    ref.source_id,
+                    ref.page_number,
+                    ref.char_start,
+                    ref.char_end,
+                    ref.row_digest,
+                )
+                idx_val = ref_key_to_idx.get(key)
+                if idx_val is not None and idx_val not in idxs:
+                    idxs.append(idx_val)
+            return idxs
 
         # Phase 1C: Extract structured facts, policy rules, mix-shift segments, and claims
         evidence_catalog = [
@@ -452,6 +526,7 @@ class InvestigationOrchestrator:
             {
                 "tool": rec.tool_name,
                 "success": rec.success,
+                "evidence_indices": _record_evidence_indices(rec),
                 "summary": rec.summary,
                 "rows": rec.payload.get("rows", [])[:15] if rec.tool_name == "sql_query" else None,
                 "hits": [
@@ -488,21 +563,24 @@ class InvestigationOrchestrator:
                     "deterministic Symbolic Judge strictly from gathered tool outputs:\n"
                     "- Rule A (SQL-Column Metric & Row-Entity Fidelity): Set `NumericFact.entity` "
                     "to the exact primary entity column value FROM THAT SPECIFIC SQL ROW (NEVER "
-                    "attach a regional row's counts to an unrelated dossier/record ID). When SQL "
-                    "and a Document both report a figure for the same financial/program quantity "
-                    "(e.g. a disbursement vs cap, or realized discount vs limit), ALWAYS use the "
-                    "EXACT SQL column name as `metric` for BOTH the SQL NumericFact AND the "
-                    "Document NumericFact, with the EXACT SAME `entity` (the record/dossier ID) "
-                    "and `period`, and distinct `fact_id` and `evidence_idx`.\n"
+                    "attach a regional row's counts to an unrelated dossier/record ID). Use the "
+                    "EXACT SQL column name as `metric`. Emit realized/observed measurements in "
+                    "`numeric_facts` ONLY — NEVER emit a document policy cap/ceiling/limit as a "
+                    "`NumericFact` (put ceilings ONLY in `policy_rules`).\n"
                     "- Rule B (Numeric Policy Rules): Whenever ANY document states a maximum cap, "
-                    "ceiling, or threshold (e.g. 'plafonne a X', 'capped at X', 'max X'), ALWAYS "
-                    "emit a PolicyRule (`operator`: `<=`, `threshold`: X) whose `metric` is THAT "
-                    "EXACT SAME SQL column name, with matching `entity_scope` and `period_scope`. "
-                    "NEVER put text strings in policy_rules.\n"
-                    "- Rule C (Categorical Facts): Put functional categorical attributes (e.g. "
-                    "`CONTRACT_TYPE`, `STATUS`, `ELIGIBILITY`) in `relational_facts` using "
-                    "UPPERCASE `predicate`, the SAME `subject` ID across SQL and Document, and "
-                    "the exact categorical value in `target` (emit one entry per source).\n"
+                    "ceiling, floor, or threshold (e.g. 'plafonne a X', 'capped at X', 'max X', "
+                    "'at least X'), ALWAYS emit a PolicyRule (`operator`: `<=` or `>=`, "
+                    "`threshold`: X) whose `metric` is THAT EXACT SAME SQL column name, with "
+                    "matching `entity_scope` and `period_scope`. NEVER put text strings in "
+                    "`policy_rules`.\n"
+                    "- Rule C (Categorical & Causal Relations): Put functional categorical "
+                    "attributes (e.g. `CONTRACT_TYPE`, `STATUS`, `ELIGIBILITY`) in "
+                    "`relational_facts` using UPPERCASE `predicate`, the SAME `subject` ID across "
+                    "SQL and Document, and the exact categorical value in `target` (emit one entry "
+                    "per source). Whenever a document/memo alleges that event X caused or "
+                    "triggered event Y, emit a `RelationalFact` with `predicate='CAUSES'`, "
+                    "`subject=<exact cause event_id or label>`, `target=<exact effect event_id "
+                    "or label>`, and emit any document-only dated events in `temporal_events`.\n"
                     "- Rule D (Regional/Segment Rate Tables): Multi-row segment/region numerator "
                     "& denominator rate tables are ingested automatically by the deterministic "
                     "symbolic mix-shift engine — DO NOT emit regional numerator/denominator counts "
@@ -611,6 +689,22 @@ class InvestigationOrchestrator:
                 evidence=ev,
             )
             seen_policy_sigs[psig] = p_pr.rule_id
+
+        for p_te in extracted.temporal_events:
+            ev = _resolve_evidence(deduped_pool, evidence_idx=p_te.evidence_idx)
+            if ev and p_te.event_id not in temporal_by_id:
+                occurred_at = (
+                    p_te.occurred_at
+                    if p_te.occurred_at.tzinfo is not None
+                    else p_te.occurred_at.replace(tzinfo=UTC)
+                )
+                temporal_by_id[p_te.event_id] = TemporalEvent(
+                    event_id=p_te.event_id,
+                    label=p_te.label,
+                    entity=p_te.entity,
+                    occurred_at=occurred_at,
+                    evidence=ev,
+                )
 
         for p_rf in extracted.relational_facts:
             ev = _resolve_evidence(deduped_pool, evidence_idx=p_rf.evidence_idx)
@@ -721,6 +815,7 @@ class InvestigationOrchestrator:
             "tool_records": tuple(tool_records),
             "evidence_pool": deduped_pool,
             "numeric_facts": tuple(numeric_by_id.values()),
+            "temporal_events": tuple(temporal_by_id.values()),
             "relational_facts": tuple(rel_by_id.values()),
             "policy_rules": tuple(policy_by_id.values()),
             "mix_shift_segments": tuple(mix_segments_by_name.values()),
@@ -750,7 +845,7 @@ class InvestigationOrchestrator:
             hypotheses=state.hypotheses,
             mix_shift_analyses=mix_analyses,
             datalog_rules=rules,
-            flag_predicates=("CONFLICT_OF_INTEREST",),
+            flag_predicates=("CONFLICT_OF_INTEREST", "SUPPLY_CHAIN_RISK"),
             run_smt_fact_store_check=bool(state.numeric_facts or state.policy_rules),
         )
 
@@ -874,11 +969,28 @@ class InvestigationOrchestrator:
             return "synthesize"
 
         if verification.overall_status == EpistemicStatus.REFUTED:
+            non_gate_violations = [
+                v for v in verification.violations if v.rule_name != "epistemic_tool_coverage_gate"
+            ]
+            has_grounded_refutation = any(
+                _is_grounded_world_refutation(v) for v in non_gate_violations
+            )
+            has_recoverable_error = any(
+                not _is_grounded_world_refutation(v) and v.layer != VerificationLayer.SMT
+                for v in non_gate_violations
+            )
+            if has_grounded_refutation and not has_recoverable_error and not has_untried_modalities:
+                return "synthesize"
             return "plan_and_gather"
 
         # INSUFFICIENT_EVIDENCE with remaining budget: retry if any configured tool modality
-        # has not yet produced successful data.
-        if has_untried_modalities:
+        # has not yet produced successful data, OR if grounded evidence exists and only a
+        # recoverable missing-citation claim/hypothesis error prevented certification.
+        has_recoverable_grounding_gap = bool(state.evidence_pool) and any(
+            v.rule_name in {"epistemic_ungrounded_claim", "epistemic_ungrounded_hypothesis"}
+            for v in verification.violations
+        )
+        if has_untried_modalities or has_recoverable_grounding_gap:
             return "plan_and_gather"
 
         return "synthesize"
@@ -1002,13 +1114,21 @@ class InvestigationOrchestrator:
         unresolved_failed = set(state.failed_modalities) - set(state.succeeded_modalities)
         if verification.contradictions:
             return EpistemicStatus.CONTRADICTED
+        has_grounded_refutation = any(
+            _is_grounded_world_refutation(v) for v in verification.violations
+        )
+        if verification.overall_status == EpistemicStatus.REFUTED and has_grounded_refutation:
+            return EpistemicStatus.REFUTED
         if unresolved_failed:
             return EpistemicStatus.INSUFFICIENT_EVIDENCE
         if verification.overall_status == EpistemicStatus.VERIFIED:
             return EpistemicStatus.VERIFIED
         # Budget exhausted or no grounded facts -> never fabricate VERIFIED
         if state.iteration >= state.max_iterations or not (
-            state.numeric_facts or state.relational_facts or state.policy_rules
+            state.numeric_facts
+            or state.temporal_events
+            or state.relational_facts
+            or state.policy_rules
         ):
             return EpistemicStatus.INSUFFICIENT_EVIDENCE
         return verification.overall_status

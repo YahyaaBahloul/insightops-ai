@@ -18,6 +18,7 @@ from insightops.intelligence.symbolic.datalog import (
     DatalogRule,
     DerivedFact,
     TemporalAndDatalogVerifier,
+    infer_temporal_events_from_rows,
 )
 from insightops.intelligence.symbolic.engine import SymbolicVerificationEngine
 from insightops.intelligence.symbolic.epistemic import (
@@ -82,4 +83,5 @@ __all__ = [
     "VerificationSeverity",
     "Z3ConstraintSolver",
     "infer_mix_shift_segments_from_rows",
+    "infer_temporal_events_from_rows",
 ]

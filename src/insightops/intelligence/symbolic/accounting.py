@@ -623,7 +623,7 @@ class AccountingVerifier:
                 layer=VerificationLayer.ACCOUNTING,
                 rule_name="accounting_simpsons_paradox_mix_shift",
                 passed=False,
-                severity=VerificationSeverity.WARNING,
+                severity=VerificationSeverity.VIOLATION,
                 summary=witness.explanation,
                 details=witness.observed,
                 evidence=evidence,

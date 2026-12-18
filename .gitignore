@@ -39,11 +39,12 @@ data/
 .qdrant/
 .postgres/
 
-# Local MLflow Experiment Tracking
+# Local MLflow Experiment Tracking & Benchmark Checkpoints
 mlruns.db
 mlruns.db-*
 mlruns/
 mlartifacts/
+evaluation/results/*.jsonl
 
 # Frontend (Milestone 7)
 frontend/node_modules/

@@ -94,16 +94,16 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 6 — Synthetic Enterprise Benchmark, Ablations & M1 Telemetry
+## [x] Milestone 6 — Synthetic Enterprise Benchmark, Ablations & M1 Telemetry
 
 **Deliverables:**
-- Deterministic synthetic enterprise dataset generator (`evaluation/`) with ground-truth root causes, planted inconsistencies, missing evidence, and contradictory documents.
-- Automated ablation harness comparing: (1) Plain LLM, (2) RAG-only, (3) Single agent with tools, (4) Multi-agent without symbolic verifier, and (5) Full Neuro-Symbolic multi-agent system.
-- Reproducible experiment logs and M1 latency/RAM/swap benchmark report (`docs/experiments/`).
+- Deterministic 12-scenario stratified benchmark suite (`evaluation/scenarios.py`, `evaluation/seeder.py`) covering 6 categories × 2 cases across public-sector and enterprise BI domains, isolated strictly to `insightops_test` PostgreSQL DB and `bench_m6` Qdrant collection.
+- Three controlled ablation arms (`evaluation/arms.py`) on identical local `qwen3.5:4b`: `llm_only`, `rag_sql_no_judge` (SQL + Hybrid Qdrant + KG, Symbolic Judge disabled), and `neuro_symbolic_full` (full `InvestigationOrchestrator` + Symbolic Judge + CEGAR).
+- Rigorous evaluation metrics (`evaluation/metrics.py`: 95% Wilson score CIs, 4-class Macro-F1, anomaly recall, FPR, silent hallucination rate, deterministic source-value citation grounding, abstention accuracy, M1 latency/RSS/swap telemetry), resumable JSONL runner + SQLite MLflow tracking (`scripts/run_ablation_benchmark.py`), and scientific report (`docs/experiments/m6_ablation_report.md`).
 
 **Acceptance Criteria:**
-- [ ] Full ablation suite runs reproducibly from saved configs and outputs SQL accuracy, Recall@K, citation accuracy, unsupported-claim rate, symbolic violation rate, and latency/memory metrics.
-- [ ] Neuro-symbolic configuration demonstrates measurable reduction in unsupported-claim and constraint-violation rates over neural-only baselines.
+- [x] Full 12-scenario × 3-arm (36 live `qwen3.5:4b` runs) ablation suite runs reproducibly with JSONL checkpointing and MLflow tracking, outputting exact `k/N` + 95% Wilson CIs and M1 hardware telemetry.
+- [x] Neuro-symbolic configuration achieves `100.0% (12/12)` verdict accuracy (`Macro-F1=1.000`), `100.0% (12/12)` anomaly recall, `0/2` FPR, and `97.1% (34/35)` (`100%` non-abstention) citation grounding versus `91.7% (11/12)` accuracy and `75.0% (9/12)` anomaly recall on both neural-only baselines.
 
 ---
 

@@ -225,11 +225,22 @@ class KnowledgeGraphTool:
                         ):
                             paths.append(tuple(str(p) for p in path))
         else:
+            rev_graph: Any = graph.reverse(copy=False)
             for src_label in matched_labels:
                 if src_label not in graph:
                     continue
-                for neighbor in sorted(graph.successors(src_label)):
-                    paths.append((src_label, str(neighbor)))
+                fwd_paths: dict[str, list[str]] = nx.single_source_shortest_path(
+                    graph, src_label, cutoff=max_hops
+                )
+                for dst_label, path in sorted(fwd_paths.items()):
+                    if dst_label != src_label:
+                        paths.append(tuple(str(p) for p in path))
+                bwd_paths: dict[str, list[str]] = nx.single_source_shortest_path(
+                    rev_graph, src_label, cutoff=max_hops
+                )
+                for upstream_label, rev_path in sorted(bwd_paths.items()):
+                    if upstream_label != src_label:
+                        paths.append(tuple(str(p) for p in reversed(rev_path)))
 
         derived_conflicts: tuple[DerivedFact, ...] = ()
         derived_impacts: tuple[DerivedFact, ...] = ()
@@ -237,27 +248,38 @@ class KnowledgeGraphTool:
             rules = (*DEFAULT_CONFLICT_OF_INTEREST_RULES, *DEFAULT_SUPPLY_CHAIN_RULES)
             evaluation = self._datalog.evaluate_datalog(fact_store, rules)
             derived_conflicts = tuple(
-                df for df in evaluation.derived_facts if df.predicate == "CONFLICT_OF_INTEREST"
+                df
+                for df in evaluation.derived_facts
+                if df.predicate in {"CONFLICT_OF_INTEREST", "SUPPLY_CHAIN_RISK"}
             )
             derived_impacts = tuple(
                 df for df in evaluation.derived_facts if df.predicate == "IMPACTS"
             )
 
-        # Keep incident edges for matched entities if matched, else return full subgraph edges
+        # Keep edges incident to matched nodes, along multi-hop paths, or proving derived risks
         if matched_labels:
             matched_set = set(matched_labels)
+            conflict_edge_ids = {
+                fid.removeprefix("kg_edge:") for c in derived_conflicts for fid in c.source_fact_ids
+            }
+            path_nodes = {node for path in paths for node in path}
             relevant_edges = tuple(
                 e
                 for e in projected_edges
                 if e.source_label in matched_set
                 or e.target_label in matched_set
+                or e.edge_id in conflict_edge_ids
+                or (e.source_label in path_nodes and e.target_label in path_nodes)
                 or any(
                     e.source_label in c.terms or e.target_label in c.terms
                     for c in derived_conflicts
                 )
             )
         else:
-            relevant_edges = tuple(projected_edges)
+            relevant_edges = ()
+            derived_conflicts = ()
+            derived_impacts = ()
+            evidence_map.clear()
 
         return KGQueryResult(
             entity_query=entity_query,

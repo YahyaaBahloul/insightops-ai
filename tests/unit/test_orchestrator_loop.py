@@ -593,3 +593,67 @@ async def test_partial_tool_failure_can_never_certify_verified() -> None:
     # Also verify KGTraversalCall rejects blank entity_query at Pydantic validation boundary
     with pytest.raises(ValidationError):
         KGTraversalCall(entity_query="   ")
+
+
+async def test_cegar_loop_repairs_ungrounded_claim_when_evidence_pool_exists() -> None:
+    """When Iteration 1 leaves a claim ungrounded despite gathered evidence, CEGAR repairs it."""
+    sql_sid = "sql:query:cc0111223344"
+    sql_tool = _mock_sql_tool(
+        [{"dossier_id": "D-1", "disbursed_eur": 6000.0}],
+        source_id=sql_sid,
+    )
+    registry = ToolRegistry(sql_tool=cast(SafeSQLTool, sql_tool))
+
+    provider = _ScriptedModelProvider(
+        plans=[
+            DetectiveToolPlan(
+                rationale="Fetch compliant disbursement.",
+                sql_queries=[SQLToolCall(sql="SELECT * FROM grants LIMIT 50")],
+            ),
+            DetectiveToolPlan(rationale="No new tool calls; repair missing claim citation."),
+        ],
+        extractions=[
+            # Iter 1: accidentally leaves evidence_indices=[] on Claim 1 -> epistemic violation
+            DetectiveExtraction(
+                numeric_facts=[
+                    ProposedNumericFact(
+                        fact_id="f1",
+                        metric="disbursed_eur",
+                        value=6000.0,
+                        entity="D-1",
+                        period="2026",
+                        evidence_idx=0,
+                    )
+                ],
+                claims=[
+                    ProposedClaim(
+                        statement="Dossier D-1 disbursed 6000.0 EUR.",
+                        confidence=0.95,
+                        evidence_indices=[],
+                    )
+                ],
+            ),
+            # Iter 2: attaches evidence_indices=[0] after repair feedback -> VERIFIED!
+            DetectiveExtraction(
+                claims=[
+                    ProposedClaim(
+                        statement="Dossier D-1 disbursed 6000.0 EUR.",
+                        confidence=0.95,
+                        evidence_indices=[0],
+                    )
+                ],
+            ),
+        ],
+        synthesis=SynthesisNarrative(
+            executive_summary="Dossier D-1 verified after CEGAR citation repair.",
+            key_findings=["Disbursement of 6000.0 EUR is grounded and verified."],
+        ),
+    )
+
+    orchestrator = InvestigationOrchestrator(provider=provider, tool_registry=registry)
+    report = await orchestrator.run("Verify D-1 compliance.", max_iterations=3)
+
+    assert report.iterations_used == 2
+    assert report.final_verdict == EpistemicStatus.VERIFIED
+    assert any("zero EvidenceRef citations" in hint for hint in report.repair_feedback)
+    assert '"evidence_indices": [0]' in provider.extract_prompts[0]
