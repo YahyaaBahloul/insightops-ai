@@ -119,11 +119,14 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 8 — Production Packaging, Hardening & Release Documentation
+## [x] Milestone 8 — On-Premise Production Packaging, Hardening & Release Polish
 
 **Deliverables:**
-- `docker-compose.prod.yml` for Linux/cloud deployment, security hardening, OpenTelemetry tracing, and finalized technical documentation + demo walkthrough.
+- Multi-stage non-root production Dockerfiles (`infrastructure/docker/backend.Dockerfile` on Debian Trixie `python:3.12-slim-trixie` for native `arm64`/`amd64` Z3 wheel support with zero dev/PyTorch bloat, and `infrastructure/docker/frontend.Dockerfile` on `node:22-alpine` with Next.js `standalone` output) plus root and `frontend/.dockerignore`.
+- On-premise production Compose stack (`docker-compose.prod.yml`) with internal-only Postgres & Qdrant networking, explicit memory ceilings, health-gated startup, `no-new-privileges:true`, and configurable `INSIGHTOPS_OLLAMA_BASE_URL` for host Ollama or GPU vLLM/Ollama servers (preserving `docker-compose.yml` strictly for native M1 dev).
+- CI completeness (`.github/workflows/ci.yml` `frontend-quality` job running `npm ci`, `lint`, `typecheck`, and `build` + strict `mypy` across `src tests evaluation`).
+- Enterprise release documentation: RGPD / EU AI Act on-premise hardening checklist (`docs/deployment/on-premise-hardening.md` covering PostgreSQL RLS multi-region isolation, TLS proxy, `sqlglot` + `insightops_ro` defense-in-depth, and M1-to-GPU scaling) and finalized root `README.md` with measured Milestone 6 ablation results and full quickstarts.
 
 **Acceptance Criteria:**
-- [ ] Full stack builds and passes smoke tests in containerized production mode.
-- [ ] Complete architecture, benchmark, and onboarding documentation is ready for technical review.
+- [x] `docker compose -f docker-compose.prod.yml config`, `backend.Dockerfile`, and `frontend.Dockerfile` build cleanly as non-root (`uid=10001`) with verified runtime imports and zero PyTorch/dev bloat.
+- [x] All backend (`ruff`, `mypy --strict`, `pytest >= 90%` coverage) and frontend (`lint`, `typecheck`, `build`) quality gates pass cleanly and release documentation is ready for `v1.0.0`.

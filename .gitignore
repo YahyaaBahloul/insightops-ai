@@ -49,6 +49,7 @@ evaluation/results/*.jsonl
 # Frontend (Milestone 7)
 frontend/node_modules/
 frontend/.next/
+*.tsbuildinfo
 
 # Screen Recordings & Media
 *.mp4

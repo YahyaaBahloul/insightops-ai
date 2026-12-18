@@ -1,0 +1,62 @@
+# Git & CI
+.git
+.github
+.gitignore
+
+# Python caches, virtualenvs & test artifacts
+.venv
+__pycache__
+*.py[cod]
+*$py.class
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.coverage
+.coverage.*
+coverage.xml
+htmlcov
+
+# Environment & secrets
+.env
+.env.*
+*.pem
+*.key
+*.p12
+
+# Frontend (built via its own context in frontend/)
+frontend
+
+# Non-runtime directories & dev scripts
+tests
+scripts
+evaluation
+infrastructure
+
+# Documentation (except the structured M6 JSON served by /api/v1/benchmarks/ablation)
+docs/*
+!docs/experiments
+docs/experiments/*
+!docs/experiments/m6_ablation_summary.json
+
+# Local tracking, models, datasets & recordings
+mlruns.db
+mlruns.db-*
+mlruns
+mlartifacts
+models
+data
+*.duckdb*
+*.sqlite*
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.onnx
+*.mp4
+*.tsbuildinfo
+
+# OS & Editors
+.DS_Store
+.idea
+.vscode

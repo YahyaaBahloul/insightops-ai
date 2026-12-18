@@ -28,7 +28,7 @@ jobs:
         run: uv run ruff format --check .
 
       - name: Run strict Mypy type checks
-        run: uv run mypy --strict src tests
+        run: uv run mypy --strict src tests evaluation
 
       - name: Run unit test suite (no external services)
         run: uv run pytest -m "not integration and not ollama" --no-cov
@@ -73,3 +73,31 @@ jobs:
 
       - name: Run full Pytest suite with coverage against isolated test DB
         run: uv run pytest -m "not ollama" --cov=insightops --cov-report=term-missing
+
+  frontend-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Run production Next.js build
+        run: npm run build

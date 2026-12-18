@@ -1,0 +1,155 @@
+# InsightOps AI — On-Premise Production Compose Stack
+# NOTE: For local Apple M1 development, continue using `docker-compose.yml`
+# (postgres + qdrant only) and run FastAPI/Next.js natively on macOS arm64.
+#
+# Usage:
+#   docker compose -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.prod.yml exec backend alembic upgrade head
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: insightops-prod-postgres
+    mem_limit: 768m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_DB: ${INSIGHTOPS_POSTGRES_DB:-insightops}
+      POSTGRES_USER: ${INSIGHTOPS_POSTGRES_USER:-insightops}
+      POSTGRES_PASSWORD: ${INSIGHTOPS_POSTGRES_PASSWORD:-change_me_in_production}
+    volumes:
+      - insightops_prod_postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    networks:
+      - insightops_internal
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${INSIGHTOPS_POSTGRES_USER:-insightops} -d ${INSIGHTOPS_POSTGRES_DB:-insightops}",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: insightops-prod-qdrant
+    mem_limit: 1g
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      QDRANT__SERVICE__API_KEY: ${INSIGHTOPS_QDRANT_API_KEY:-}
+    volumes:
+      - insightops_prod_qdrant_data:/qdrant/storage
+    networks:
+      - insightops_internal
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n\" >&3 && grep -q \"200 OK\" <&3'",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/backend.Dockerfile
+    image: insightops-backend:1.0.0
+    container_name: insightops-prod-backend
+    mem_limit: 1536m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      INSIGHTOPS_APP_ENV: production
+      INSIGHTOPS_DEBUG: "false"
+      INSIGHTOPS_LOG_LEVEL: ${INSIGHTOPS_LOG_LEVEL:-INFO}
+      INSIGHTOPS_LOG_FORMAT: json
+      INSIGHTOPS_DATABASE_URL: postgresql+asyncpg://${INSIGHTOPS_POSTGRES_USER:-insightops}:${INSIGHTOPS_POSTGRES_PASSWORD:-change_me_in_production}@postgres:5432/${INSIGHTOPS_POSTGRES_DB:-insightops}
+      INSIGHTOPS_DATABASE_READONLY_URL: postgresql+asyncpg://insightops_ro:${INSIGHTOPS_POSTGRES_RO_PASSWORD:-insightops_ro_dev}@postgres:5432/${INSIGHTOPS_POSTGRES_DB:-insightops}
+      INSIGHTOPS_QDRANT_URL: http://qdrant:6333
+      INSIGHTOPS_QDRANT_API_KEY: ${INSIGHTOPS_QDRANT_API_KEY:-}
+      INSIGHTOPS_QDRANT_COLLECTION_PREFIX: ${INSIGHTOPS_QDRANT_COLLECTION_PREFIX:-insightops}
+      # Point to host Ollama (`http://host.docker.internal:11434`) or an on-premise GPU inference server
+      INSIGHTOPS_OLLAMA_BASE_URL: ${INSIGHTOPS_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      INSIGHTOPS_OLLAMA_MODEL: ${INSIGHTOPS_OLLAMA_MODEL:-qwen3.5:4b}
+      INSIGHTOPS_OLLAMA_NUM_CTX: ${INSIGHTOPS_OLLAMA_NUM_CTX:-8192}
+      INSIGHTOPS_OLLAMA_KEEP_ALIVE: ${INSIGHTOPS_OLLAMA_KEEP_ALIVE:-5m}
+      INSIGHTOPS_OLLAMA_TIMEOUT_SECONDS: ${INSIGHTOPS_OLLAMA_TIMEOUT_SECONDS:-120.0}
+      INSIGHTOPS_OLLAMA_ENABLE_THINKING: ${INSIGHTOPS_OLLAMA_ENABLE_THINKING:-false}
+      INSIGHTOPS_CORS_ALLOWED_ORIGINS: ${INSIGHTOPS_CORS_ALLOWED_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}
+      INSIGHTOPS_API_KEY: ${INSIGHTOPS_API_KEY:-}
+    ports:
+      - "127.0.0.1:${INSIGHTOPS_BACKEND_PORT:-8000}:8000"
+    volumes:
+      - insightops_prod_fastembed_cache:/app/.cache/fastembed
+    networks:
+      - insightops_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live', timeout=3)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: ../infrastructure/docker/frontend.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:8000}
+    image: insightops-frontend:1.0.0
+    container_name: insightops-prod-frontend
+    mem_limit: 512m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${INSIGHTOPS_FRONTEND_PORT:-3000}:3000"
+    networks:
+      - insightops_internal
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  insightops_internal:
+    driver: bridge
+
+volumes:
+  insightops_prod_postgres_data:
+  insightops_prod_qdrant_data:
+  insightops_prod_fastembed_cache:
