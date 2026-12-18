@@ -423,6 +423,107 @@ def render_ablation_markdown(
     return "\n".join(lines)
 
 
+def build_ablation_summary_payload(
+    *,
+    scenarios: Sequence[BenchmarkScenario],
+    results: Sequence[ArmRunResult],
+    model_name: str,
+    cooldown_seconds: float,
+    max_iterations: int,
+    mlflow_run_ids: dict[ArmName, str] | None = None,
+) -> dict[str, object]:
+    """Build structured JSON summary payload from benchmark results for API/UI consumption."""
+    by_arm: dict[ArmName, list[ArmRunResult]] = {arm: [] for arm in ARM_ORDER}
+    by_key: dict[tuple[str, ArmName], ArmRunResult] = {}
+    for rec in results:
+        by_arm[rec.arm].append(rec)
+        by_key[(rec.scenario_id, rec.arm)] = rec
+
+    active_arms: list[ArmName] = [arm for arm in ARM_ORDER if by_arm[arm]]
+    arm_summaries = [
+        compute_arm_summary(by_arm[arm]).model_dump(mode="json") for arm in active_arms
+    ]
+
+    scenario_rows: list[dict[str, object]] = []
+    for sc in scenarios:
+        arm_cells: dict[str, object] = {}
+        for arm in active_arms:
+            run_rec = by_key.get((sc.scenario_id, arm))
+            if run_rec is None:
+                continue
+            arm_cells[arm] = {
+                "predicted_verdict": run_rec.predicted_verdict.value,
+                "verdict_correct": run_rec.predicted_verdict == sc.expected_verdict,
+                "detected_anomalies": [a.value for a in run_rec.detected_anomalies],
+                "spurious_anomalies": sorted(
+                    a.value for a in set(run_rec.detected_anomalies) - set(sc.expected_anomalies)
+                ),
+                "latency_ms": run_rec.latency_ms,
+                "tokens_per_sec": run_rec.tokens_per_sec,
+                "iterations_used": run_rec.iterations_used,
+                "grounded_claims": sum(1 for c in run_rec.claims if c.source_value_grounded),
+                "total_claims": len(run_rec.claims),
+                "swap_delta_mb": run_rec.swap_delta_mb,
+                "error": run_rec.error,
+            }
+        scenario_rows.append(
+            {
+                "scenario_id": sc.scenario_id,
+                "title": sc.title,
+                "category": sc.category.value,
+                "domain": sc.domain,
+                "expected_verdict": sc.expected_verdict.value,
+                "expected_anomalies": [a.value for a in sc.expected_anomalies],
+                "arms": arm_cells,
+            }
+        )
+
+    snap = collect_raw_memory_snapshot()
+    total_ram_gb = snap.total_memory_mib / 1024.0
+    return {
+        "generated_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        "model_name": model_name,
+        "hardware": (
+            f"{platform.machine()} ({platform.system()} {platform.release()}), "
+            f"{total_ram_gb:.1f} GiB RAM, Python {platform.python_version()}"
+        ),
+        "scenario_count": len(scenarios),
+        "total_runs": len(results),
+        "cooldown_seconds": cooldown_seconds,
+        "max_iterations": max_iterations,
+        "arms": arm_summaries,
+        "scenarios": scenario_rows,
+        "mlflow_run_ids": dict(mlflow_run_ids or {}),
+    }
+
+
+def write_ablation_summary_json(
+    *,
+    summary_path: Path,
+    scenarios: Sequence[BenchmarkScenario],
+    results: Sequence[ArmRunResult],
+    model_name: str,
+    cooldown_seconds: float,
+    max_iterations: int,
+    mlflow_run_ids: dict[ArmName, str] | None = None,
+) -> Path:
+    """Write structured JSON ablation summary next to the Markdown report."""
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = build_ablation_summary_payload(
+        scenarios=scenarios,
+        results=results,
+        model_name=model_name,
+        cooldown_seconds=cooldown_seconds,
+        max_iterations=max_iterations,
+        mlflow_run_ids=mlflow_run_ids,
+    )
+    summary_path.write_text(
+        json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return summary_path
+
+
 def write_ablation_report(
     *,
     report_path: Path,

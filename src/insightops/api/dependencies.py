@@ -6,8 +6,14 @@ from typing import cast
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from insightops.core.config import Settings
 from insightops.orchestration import InvestigationOrchestrator
 from insightops.persistence.database import DatabaseManager
+
+
+def get_app_settings(request: Request) -> Settings:
+    """Return the application Settings from FastAPI state."""
+    return cast(Settings, request.app.state.settings)
 
 
 def get_db_manager(request: Request) -> DatabaseManager:

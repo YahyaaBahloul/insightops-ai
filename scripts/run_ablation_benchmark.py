@@ -35,6 +35,7 @@ from evaluation.report import (  # noqa: E402
     load_checkpoint_results,
     log_ablation_to_mlflow,
     write_ablation_report,
+    write_ablation_summary_json,
 )
 from evaluation.scenarios import (  # noqa: E402
     BenchmarkScenario,
@@ -609,6 +610,18 @@ async def run_benchmark(
     effective_model = "mock-ablation-model" if mock else model
     write_ablation_report(
         report_path=report_path,
+        scenarios=scenarios,
+        results=final_results,
+        model_name=effective_model,
+        cooldown_seconds=cooldown_seconds,
+        max_iterations=max_iterations,
+        mlflow_run_ids=mlflow_run_ids,
+    )
+    summary_json_path = report_path.with_name(
+        report_path.stem.replace("_report", "") + "_summary.json"
+    )
+    write_ablation_summary_json(
+        summary_path=summary_json_path,
         scenarios=scenarios,
         results=final_results,
         model_name=effective_model,

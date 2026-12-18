@@ -1,5 +1,8 @@
 """Integration tests for FastAPI health, diagnostics, middleware, and error envelopes."""
 
+import json
+from pathlib import Path
+
 import httpx
 import pytest
 from fastapi import Query
@@ -222,3 +225,67 @@ async def test_standardized_error_envelopes() -> None:
             assert "sensitive internal stack detail" not in body_500["message"]
     finally:
         await app.state.db_manager.dispose()
+
+
+async def test_cors_headers_and_ablation_benchmark_endpoint(tmp_path: Path) -> None:
+    """CORS allows configured localhost origins and /benchmarks/ablation serves JSON or 404."""
+    summary_file = tmp_path / "m6_summary.json"
+    summary_file.write_text(
+        json.dumps(
+            {
+                "generated_at": "2026-12-18 00:44:20 UTC",
+                "model_name": "qwen3.5:4b",
+                "hardware": "arm64, 16.0 GiB RAM",
+                "scenario_count": 12,
+                "total_runs": 36,
+                "cooldown_seconds": 5.0,
+                "max_iterations": 3,
+                "arms": [{"arm": "neuro_symbolic_full", "macro_f1": 1.0}],
+                "scenarios": [],
+                "mlflow_run_ids": {"neuro_symbolic_full": "run-1"},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    settings_ok = _make_test_settings().model_copy(
+        update={"ablation_summary_path": str(summary_file)}
+    )
+    app_ok = create_app(settings_ok)
+    try:
+        transport = httpx.ASGITransport(app=app_ok)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            preflight = await client.options(
+                "/api/v1/investigations",
+                headers={
+                    "Origin": "http://localhost:3000",
+                    "Access-Control-Request-Method": "POST",
+                },
+            )
+            assert preflight.status_code == 200
+            assert preflight.headers.get("access-control-allow-origin") == "http://localhost:3000"
+
+            bench_resp = await client.get(
+                "/api/v1/benchmarks/ablation",
+                headers={"Origin": "http://localhost:3000"},
+            )
+            assert bench_resp.status_code == 200
+            assert bench_resp.headers.get("access-control-allow-origin") == "http://localhost:3000"
+            body = bench_resp.json()
+            assert body["model_name"] == "qwen3.5:4b"
+            assert body["total_runs"] == 36
+            assert body["arms"][0]["macro_f1"] == 1.0
+    finally:
+        await app_ok.state.db_manager.dispose()
+
+    settings_missing = _make_test_settings().model_copy(
+        update={"ablation_summary_path": str(tmp_path / "does_not_exist.json")}
+    )
+    app_missing = create_app(settings_missing)
+    try:
+        transport = httpx.ASGITransport(app=app_missing)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+            missing_resp = await client.get("/api/v1/benchmarks/ablation")
+            assert missing_resp.status_code == 404
+    finally:
+        await app_missing.state.db_manager.dispose()

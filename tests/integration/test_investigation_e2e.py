@@ -340,6 +340,24 @@ async def test_investigation_api_post_get_and_audit_persistence_e2e(
                 assert fetched.final_verdict == report.final_verdict
                 assert len(fetched.trace_steps) == len(report.trace_steps)
 
+                # GET paginated list of investigations includes our newly persisted run
+                list_resp = await client.get("/api/v1/investigations?limit=10&offset=0")
+                assert list_resp.status_code == 200
+                list_body = list_resp.json()
+                assert list_body["total"] >= 1
+                assert list_body["limit"] == 10
+                assert list_body["offset"] == 0
+                listed_ids = {item["investigation_id"] for item in list_body["items"]}
+                assert str(report.investigation_id) in listed_ids
+                matching_item = next(
+                    item
+                    for item in list_body["items"]
+                    if item["investigation_id"] == str(report.investigation_id)
+                )
+                assert matching_item["final_verdict"] == EpistemicStatus.CONTRADICTED.value
+                assert matching_item["contradiction_count"] >= 1
+                assert matching_item["counterexample_count"] >= 2
+
                 # Unknown ID returns 404
                 missing_resp = await client.get(f"/api/v1/investigations/{uuid4()}")
                 assert missing_resp.status_code == 404

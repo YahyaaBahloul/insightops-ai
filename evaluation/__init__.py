@@ -30,10 +30,12 @@ from evaluation.report import (
     ARM_LABELS,
     ARM_ORDER,
     append_checkpoint_result,
+    build_ablation_summary_payload,
     load_checkpoint_results,
     log_ablation_to_mlflow,
     render_ablation_markdown,
     write_ablation_report,
+    write_ablation_summary_json,
 )
 from evaluation.scenarios import (
     AnomalyType,
@@ -86,6 +88,7 @@ __all__ = [
     "append_checkpoint_result",
     "assert_isolated_benchmark_db",
     "audit_claim_source_grounding",
+    "build_ablation_summary_payload",
     "build_benchmark_scenarios",
     "build_benchmark_settings",
     "compute_arm_summary",
@@ -102,4 +105,5 @@ __all__ = [
     "run_rag_sql_no_judge_arm",
     "wilson_ci",
     "write_ablation_report",
+    "write_ablation_summary_json",
 ]

@@ -1,14 +1,16 @@
 """Investigation REST API endpoints for running and retrieving neuro-symbolic audits."""
 
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from insightops.api.dependencies import get_db_session, get_orchestrator
 from insightops.core.logging import get_request_id
+from insightops.domain.epistemic import EpistemicStatus
 from insightops.orchestration import InvestigationOrchestrator, InvestigationReport
 from insightops.persistence import InvestigationRepository
 
@@ -23,6 +25,53 @@ class CreateInvestigationRequest(BaseModel):
     question: str = Field(min_length=3, max_length=4000)
     scope: dict[str, Any] = Field(default_factory=dict)
     max_iterations: int = Field(default=4, ge=1, le=12)
+
+
+class InvestigationSummaryItem(BaseModel):
+    """Compact persisted investigation entry returned by GET /api/v1/investigations."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    investigation_id: UUID
+    question: str
+    status: str
+    final_verdict: EpistemicStatus
+    executive_summary: str = ""
+    iterations_used: int = Field(default=0, ge=0)
+    max_iterations: int = Field(default=4, ge=1)
+    contradiction_count: int = Field(default=0, ge=0)
+    counterexample_count: int = Field(default=0, ge=0)
+    evidence_count: int = Field(default=0, ge=0)
+    created_at: datetime
+    completed_at: datetime
+
+
+class InvestigationListResponse(BaseModel):
+    """Paginated list of recent persisted investigations."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    items: list[InvestigationSummaryItem]
+    total: int = Field(ge=0)
+    limit: int = Field(ge=1)
+    offset: int = Field(ge=0)
+
+
+@router.get(
+    "",
+    response_model=InvestigationListResponse,
+    summary="List recent persisted investigations (newest first)",
+)
+async def list_investigations(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> InvestigationListResponse:
+    """Return a paginated list of persisted investigation summaries from PostgreSQL."""
+    repo = InvestigationRepository(session)
+    raw_items, total = await repo.list_investigations(limit=limit, offset=offset)
+    items = [InvestigationSummaryItem.model_validate(item) for item in raw_items]
+    return InvestigationListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.post(

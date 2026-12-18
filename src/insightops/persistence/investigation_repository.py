@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from insightops.domain.epistemic import EpistemicStatus
@@ -124,6 +124,44 @@ class InvestigationRepository:
         if record is None:
             return None
         return dict(record.payload)
+
+    async def list_investigations(
+        self,
+        *,
+        limit: int = 20,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """List recent persisted investigations ordered newest-first with total count."""
+        total = int(
+            (await self._session.execute(select(func.count(InvestigationRecord.id)))).scalar_one()
+        )
+        stmt = (
+            select(InvestigationRecord)
+            .order_by(InvestigationRecord.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        records = (await self._session.execute(stmt)).scalars().all()
+        items: list[dict[str, Any]] = []
+        for rec in records:
+            payload = rec.payload if isinstance(rec.payload, dict) else {}
+            items.append(
+                {
+                    "investigation_id": rec.id,
+                    "question": rec.question,
+                    "status": rec.status,
+                    "final_verdict": rec.epistemic_status,
+                    "executive_summary": rec.summary or str(payload.get("executive_summary", "")),
+                    "iterations_used": int(payload.get("iterations_used", 0)),
+                    "max_iterations": int(payload.get("max_iterations", 4)),
+                    "contradiction_count": len(payload.get("contradictions", [])),
+                    "counterexample_count": len(payload.get("counterexamples", [])),
+                    "evidence_count": len(payload.get("evidence_refs", [])),
+                    "created_at": rec.created_at,
+                    "completed_at": payload.get("completed_at") or rec.updated_at,
+                }
+            )
+        return items, total
 
     async def list_audit_logs(self, investigation_id: UUID) -> list[dict[str, Any]]:
         """List append-only audit log entries for an investigation ordered chronologically."""

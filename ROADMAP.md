@@ -107,13 +107,15 @@ Incremental, milestone-driven build plan optimized for an Apple M1 (16 GiB unifi
 
 ---
 
-## [ ] Milestone 7 — Next.js Investigation Workspace UI
+## [x] Milestone 7 — Next.js Investigation Workspace UI
 
 **Deliverables:**
-- Next.js workspace (`frontend/`) with investigation runner, live SSE step traces, data source status manager, interactive causal Knowledge Graph view, contradiction witness alerts, and clickable `EvidenceRef` citation drawers.
+- Backend workspace support endpoints (`src/insightops/api/v1/`): CORS middleware configured via `Settings`, paginated audit history (`GET /api/v1/investigations`), and structured M6 ablation benchmark API (`GET /api/v1/benchmarks/ablation` backed by `docs/experiments/m6_ablation_summary.json`).
+- Next.js App Router + strict TypeScript + Tailwind CSS Audit & Investigation Workspace (`frontend/`): investigation launcher with `max_iterations` control, live elapsed timer, and preset prompts; persisted audit history sidebar; verdict & adjudicated claims header; Symbolic Judge Proof Panel ("Le Juge": side-by-side Cross-Source Contradiction cards, Z3 Minimal UNSAT Core cards, Simpson's Paradox mix-shift horizontal bars, Datalog/KG SVG node-link graph, deduplicated policy/temporal findings); chronological Neuro-Symbolic Trace Timeline with CEGAR feedback; accessible clickable `EvidenceRef` slide-over provenance drawer; live System Health Bar; and Scientific Benchmark (M6) comparison tab.
 
 **Acceptance Criteria:**
-- [ ] Users can upload local datasets, launch investigations, inspect every agent step and symbolic proof trace, and verify citations directly against source rows/document spans.
+- [x] Users can launch investigations, instantly inspect persisted PostgreSQL audit trails, drill into Symbolic Judge proofs and clickable SHA-256 `EvidenceRef` spans/row digests, and review live M6 3-arm ablation metrics.
+- [x] `npm run lint`, `npm run typecheck`, `npm run build`, backend test suite (`>= 90%` coverage), and live Chrome visual/a11y verification pass with zero errors.
 
 ---
 

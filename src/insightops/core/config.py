@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     host: str = Field(default="127.0.0.1", min_length=1)
     port: int = Field(default=8000, ge=1, le=65535)
     api_v1_prefix: str = Field(default="/api/v1", pattern=r"^/.+")
+    cors_allowed_origins: list[str] = Field(
+        default_factory=lambda: ["http://localhost:3000", "http://127.0.0.1:3000"]
+    )
+    ablation_summary_path: str = Field(
+        default="docs/experiments/m6_ablation_summary.json",
+        min_length=1,
+        max_length=512,
+    )
 
     log_level: LogLevel = LogLevel.INFO
     log_format: LogFormat = LogFormat.CONSOLE

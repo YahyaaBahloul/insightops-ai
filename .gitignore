@@ -50,6 +50,9 @@ evaluation/results/*.jsonl
 frontend/node_modules/
 frontend/.next/
 
+# Screen Recordings & Media
+*.mp4
+
 # OS & Editors
 .DS_Store
 *.swp

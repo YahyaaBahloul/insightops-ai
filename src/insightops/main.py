@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from insightops.agents.tools import (
@@ -14,7 +15,7 @@ from insightops.agents.tools import (
     SafeSQLTool,
     ToolRegistry,
 )
-from insightops.api.v1 import health_router, investigations_router
+from insightops.api.v1 import benchmarks_router, health_router, investigations_router
 from insightops.api.v1.health import create_default_readiness_registry
 from insightops.core.config import Settings, get_settings
 from insightops.core.errors import register_exception_handlers
@@ -162,8 +163,18 @@ def create_app(
     )
 
     app.add_middleware(RequestContextMiddleware)
+    if resolved_settings.cors_allowed_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=resolved_settings.cors_allowed_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+            expose_headers=["X-Request-ID"],
+        )
     register_exception_handlers(app)
     app.include_router(health_router, prefix=resolved_settings.api_v1_prefix)
     app.include_router(investigations_router, prefix=resolved_settings.api_v1_prefix)
+    app.include_router(benchmarks_router, prefix=resolved_settings.api_v1_prefix)
 
     return app
