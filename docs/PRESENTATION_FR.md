@@ -36,27 +36,40 @@ Nous avons évalué **3 architectures contrôlées** partageant exactement le m�
 | **Macro-F1 (4 classes)** | 0,897 | 0,897 | **1,000** |
 | **Rappel des anomalies** | 75,0 % (9/12) [46,8 %, 91,1 %] | 75,0 % (9/12) [46,8 %, 91,1 %] | **100,0 % (12/12) [75,8 %, 100,0 %]** |
 | **Taux de faux positifs (contrôles sains)** | 0,0 % (0/2) [0,0 %, 65,8 %] | 0,0 % (0/2) [0,0 %, 65,8 %] | **0,0 % (0/2) [0,0 %, 65,8 %]** |
-| **Ancrage des citations (vérifié source-valeur)** | 0,0 % (0/30) [0,0 %, 11,4 %] | 90,6 % (29/32) [75,8 %, 96,8 %] | **97,1 % (34/35)** (`100 %` hors abstention : 33/33) |
-| **Exactitude d'abstention (`INSUFFICIENT_EVIDENCE`)** | 100,0 % (2/2) | 100,0 % (2/2) | **100,0 % (2/2)** |
+| **Taux d'hallucination silencieuse (Faux `VERIFIED` / Chiffres non ancrés)** | 0,0 % (0/12) [0,0 %, 24,2 %] | 0,0 % (0/12) [0,0 %, 24,2 %] | **0,0 % (0/12) [0,0 %, 24,2 %]** |
+| **Ancrage des citations (vérifié source-valeur)** | 0,0 % (0/30) [0,0 %, 11,4 %] | 90,6 % (29/32) [75,8 %, 96,8 %] | **97,1 % (34/35) [85,5 %, 99,5 %]** *(100 % sur les 10 scénarios hors abstention : 30/30)* |
+| **Exactitude d'abstention (`INSUFFICIENT_EVIDENCE`)** | 100,0 % (2/2) [34,2 %, 100,0 %] | 100,0 % (2/2) [34,2 %, 100,0 %] | **100,0 % (2/2) [34,2 %, 100,0 %]** |
+| **Anomalies fantômes (hallucinées)** | 2 (`simpsons_paradox` sur `pc_01`, `policy_violation` sur `kg_01`) | 1 (`simpsons_paradox` sur `kg_01`) | **0** |
 | **Latence médiane / P95 (M1 16 Go)** | 29,9 s / 42,8 s | 64,5 s / 89,3 s | 145,2 s / 425,7 s |
+| **Vitesse moyenne / RSS pic processus** | 9,29 tok/s · 495,7 MiB | 9,26 tok/s · 192,4 MiB | 9,38 tok/s · 206,6 MiB |
 
 ### Défaillances concrètes observées sans « Le Juge »
 
-Même avec les exactement mêmes outils SQL, Qdrant et Knowledge Graph, les baselines purement neurales (`qwen3.5:4b`) ont produit des erreurs qualitatives graves qu'un moteur symbolique élimine par construction :
+Bien que le *taux d'hallucination silencieuse* quantitatif ci-dessus (faux `VERIFIED` ou chiffres non ancrés dans la source) soit de `0/12` sur les trois bras, les baselines purement neurales (`qwen3.5:4b`) — même équipées exactement des mêmes outils SQL, Qdrant et Knowledge Graph — ont produit des erreurs logiques qualitatives graves qu'un moteur symbolique élimine par construction :
 
 - **Auto-contradiction numérique (`sp_02_commercial_margin`) :** `rag_sql_no_judge` a écrit dans une affirmation citée : *« Enterprise channel margin dropped from 60.0% (Q2) to 62.0% (Q3), while SMB channel margin dropped from 32.0% (Q2) to 37.0% (Q3) »* — inversant le signe mathématique réel.
 - **Auto-contradiction logique (`ti_01_freight_margin_inversion`) :** `rag_sql_no_judge` a émis l'affirmation *« Temporal precedence is satisfied (`t_cause <= t_effect`) »* au sein même d'un rapport concluant `REFUTED` pour inversion temporelle.
-- **Anomalies fantômes et absence de preuve formelle :** sur l'audit de subvention `pc_01`, `llm_only` a halluciné un `simpsons_paradox` inexistant ; sur le conflit d'intérêts `kg_01`, `rag_sql_no_judge` a également halluciné un `simpsons_paradox` sans aucun tableau de taux. Aucune des deux baselines ne peut produire de preuve formelle `z3_unsat_core` (rappel d'anomalies limité à `9/12` contre `12/12` et zéro anomalie fantôme pour `neuro_symbolic_full`).
+- **Anomalies fantômes et absence de preuve formelle :** `llm_only` a halluciné **2** anomalies inexistantes (`simpsons_paradox` sur l'audit de subvention `pc_01`, puis `policy_violation` sur le conflit d'intérêts `kg_01`) ; `rag_sql_no_judge` a également halluciné **1** `simpsons_paradox` sur `kg_01` sans aucun tableau de taux. Aucune des deux baselines ne peut produire de preuve formelle `z3_unsat_core` (rappel d'anomalies limité à `9/12` contre `12/12` et **0** anomalie fantôme pour `neuro_symbolic_full`).
 
 ---
 
-## 4. Transparence Scientifique & Limites Honnêtes
+## 4. Transparence Scientifique, Limites Honnêtes & Statut `v1.0.0`
 
 Pour rester rigoureux face à un jury technique ou une direction data :
 
-1. **Coût en latence sur matériel grand public (Apple M1 passif, 16 Go) :** la boucle multi-étapes *Détective → Juge → Synthèse* consomme environ `2,25×` la latence de `rag_sql_no_judge` (`145,2 s` médiane, `425,7 s` P95 sur une boucle 3 itérations à `~9,3 tok/s`) et `4,85×` celle de `llm_only`. En production serveur GPU, cette latence tombe sous la dizaine de secondes tout en conservant les mêmes preuves déterministes.
+1. **Coût en latence sur matériel grand public (Apple M1 passif, 16 Go) :** la boucle multi-étapes *Détective → Juge → Synthèse* consomme environ `2,25×` la latence de `rag_sql_no_judge` (`145,2 s` médiane, `425,7 s` P95 sur une boucle 3 itérations à `9,38 tok/s`) et `4,86×` celle de `llm_only`. En production serveur GPU, cette latence tombe sous la quinzaine de secondes tout en conservant les mêmes preuves déterministes.
 2. **Taille d'échantillon stratifié (`N = 12`, `n = 2` par catégorie) :** les intervalles de confiance de Wilson à 95 % restent larges (`[75,8 %, 100,0 %]` pour `12/12` vs `[64,6 %, 98,5 %]` pour `11/12`). Ces résultats constituent une validation mécaniste contrôlée de l'apport du Juge symbolique, et non une généralisation statistique définitive.
 3. **Données synthétiques propres :** les schémas SQL et PDF générés sont plus propres que des archives PDF scannées réelles (où le parseur profond lazy `Docling` et le déchargement explicite Ollama `keep_alive=0` prennent le relais).
-4. **Ancrage `34/35` (`97,1 %`) sur `neuro_symbolic_full` :** la seule affirmation sans `EvidenceRef` est la méta-phrase d'abstention honnête sur `ie_01` constatant l'absence physique du décret manquant dans l'archive (`33/33 = 100 %` sur les 10 scénarios non-abstention).
+4. **Ancrage `34/35` (`97,1 %`) sur `neuro_symbolic_full` :** la seule affirmation sans `EvidenceRef` est la méta-phrase d'abstention honnête sur `ie_01` constatant l'absence physique du décret manquant dans l'archive (`30/30 = 100 %` sur les 10 scénarios hors abstention, `3/3` sur `ie_02` et `1/2` sur `ie_01`).
 
-Rapport scientifique complet : [`docs/experiments/m6_ablation_report.md`](experiments/m6_ablation_report.md).
+### Prototype d'Ingénierie Validé vs. Prérequis de Mise en Production (`v1.0.0`)
+
+La version `v1.0.0` constitue un **prototype d'ingénierie validé et une architecture de référence** conçus et benchmarkés pour une exécution locale souveraine sur poste individuel — et non un produit de production multi-équipes clé en main. Avant tout déploiement en environnement réglementé de production, les prérequis de durcissement documentés dans [`docs/deployment/on-premise-hardening.md`](deployment/on-premise-hardening.md) doivent être mis en place :
+
+- **Authentification & fédération d'identité (AuthN / OIDC) :** terminaison TLS 1.3 et contrôle d'accès SSO (Keycloak / ProConnect / OIDC) en amont du reverse proxy et de l'API.
+- **Isolation multi-régions PostgreSQL RLS :** activation des politiques *Row-Level Security* (`SET LOCAL app.region_code` dans les transactions lecture seule) couplée aux filtres de payload Qdrant.
+- **File de tâches asynchrone & streaming SSE :** déport des investigations multi-itérations longues hors des requêtes HTTP synchrones vers une file de workers persistante avec suivi temps réel en *Server-Sent Events* (SSE).
+- **Passage à l'échelle GPU / vLLM on-premise :** branchement du `ModelProvider` sur un serveur d'inférence GPU interne (Ollama ou vLLM avec *continuous batching*, NVIDIA L4/A10G/L40S) pour ramener la latence de `~145 s` (M1) sous `15 s` sans aucune modification du Juge symbolique.
+
+Rapport scientifique complet : [`docs/experiments/m6_ablation_report.md`](experiments/m6_ablation_report.md).  
+Guide de durcissement on-premise (RGPD & EU AI Act) : [`docs/deployment/on-premise-hardening.md`](deployment/on-premise-hardening.md).

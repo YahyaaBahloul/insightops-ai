@@ -1,6 +1,6 @@
 # Milestone 6 — Scientific Neuro-Symbolic Ablation Benchmark Report
 
-**Generated:** 2026-12-18 00:44:20 UTC  
+**Generated:** 2026-12-18   
 **Local Model:** `qwen3.5:4b` (`enable_thinking=False`, `num_ctx=8192`, `asyncio.Semaphore(1)`)  
 **Hardware:** `arm64` (`Darwin 25.5.0`), Total RAM `16.0 GiB`, Python `3.12.7`  
 **Benchmark Size:** 12 stratified scenarios (6 categories x 2 cases) x 3 arms = **36 total runs**  
